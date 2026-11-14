@@ -162,6 +162,51 @@ _fix_symlinks() {
 }
 
 # ── Fase 1: Paquetes ──────────────────────────────────────────────────────────
+_pacman_conf_add_ignorepkg() {
+    local pkg="$1"
+    local src="${2:-/etc/pacman.conf}"
+    awk -v pkg="$pkg" '
+        BEGIN { done=0; in_opts=0 }
+        /^[[:space:]]*\[options\][[:space:]]*$/ { in_opts=1; print; next }
+        /^[[:space:]]*\[/ {
+            if (in_opts && !done) { print "IgnorePkg   = " pkg; done=1 }
+            in_opts=0
+            print
+            next
+        }
+        !done && /^[[:space:]]*IgnorePkg[[:space:]]*=/ {
+            print $0 " " pkg
+            done=1
+            next
+        }
+        !done && in_opts && /^[[:space:]]*#IgnorePkg[[:space:]]*=/ {
+            print $0
+            print "IgnorePkg   = " pkg
+            done=1
+            next
+        }
+        { print }
+        END {
+            if (in_opts && !done) { print "IgnorePkg   = " pkg }
+        }
+    ' "$src"
+}
+
+_ensure_pacman_ignorepkg() {
+    local pkg="$1"
+    local conf="/etc/pacman.conf"
+    [[ -f "$conf" ]] || return 0
+    if grep -qE "^[[:space:]]*IgnorePkg[[:space:]]*=.*\b${pkg}\b" "$conf"; then
+        return 0
+    fi
+    local tmp
+    tmp="$(mktemp)"
+    _pacman_conf_add_ignorepkg "$pkg" "$conf" > "$tmp"
+    sudo install -m644 "$tmp" "$conf"
+    rm -f "$tmp"
+    log_ok "Agregado 'IgnorePkg = $pkg' en $conf para evitar sustituciones de CachyOS"
+}
+
 phase_pkgs() {
     if [[ "$SKIP_PKGS" -eq 1 ]]; then
         log_step "Fase 1: Paquetes (omitido por --skip-pkgs)"
@@ -194,8 +239,13 @@ phase_pkgs() {
     ' "$PAQUETES_FILE")
 
     log_info "Paquetes declarados: ${#pkgs[@]}"
-    if confirm "¿Ejecutar 'paru -S --needed' para instalar/verificar los ${#pkgs[@]} paquetes?"; then
-        paru -S --needed "${pkgs[@]}"
+    if confirm "¿Configurar pacman.conf (IgnorePkg noctalia-qs) y ejecutar 'paru -S --needed --noprovides' para los ${#pkgs[@]} paquetes?"; then
+        _ensure_pacman_ignorepkg "noctalia-qs"
+        if pacman -Qq noctalia-qs >/dev/null 2>&1; then
+            log_warn "Se detectó noctalia-qs instalado; removiéndolo para instalar quickshell-git exacto..."
+            sudo pacman -R --noconfirm noctalia-qs || sudo pacman -Rdd --noconfirm noctalia-qs
+        fi
+        paru -S --needed --noprovides --ignore noctalia-qs "${pkgs[@]}"
         log_ok "Paquetes procesados"
     else
         log_warn "Instalación de paquetes omitida por el usuario"
