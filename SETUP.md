@@ -1,0 +1,93 @@
+# CripertoOS — Setup Hyprland + CripertoShell + Pywal/Matugen
+
+Este repositorio centraliza la instalación pública de dotfiles del entorno **Arch Linux + Hyprland + CripertoShell**, descargando los repositorios independientes de **Quickshell** e **Hyprland** y desplegando las configuraciones genéricas del sistema.
+
+El objetivo: **clonar un solo repo e instalar el entorno completo**, manteniendo `Quickshell-config` y `Hyprland-config` desacoplados para recibir sus últimos commits directamente desde GitHub (`main`).
+
+---
+
+## 1. Arquitectura de Repositorios
+
+```
+Proyectos/OS/                              ← este repo (CripertoOS — entrada pública)
+├── SETUP.md                               ← esta guía
+├── WALLPAPER_CREDITS.txt                  ← créditos del wallpaper por defecto
+├── default-wallpaper.jpg                  ← wallpaper de fallback/semilla inicial
+├── paquetes.txt                           ← lista de dependencias pacman + AUR (paru)
+├── paths.txt                              ← rutas genéricas gestionadas en $HOME
+├── raiz-paths.txt                         ← rutas opcionales de sistema en /
+├── setup.sh                               ← instalador principal (bash puro)
+├── home/                                  ← dotfiles genéricos (.config/* sanitizados)
+└── raiz/                                  ← archivos opcionales de sistema (/)
+
+Repositorios clonados por setup.sh:
+├── ~/.config/quickshell/                  ← Criperto/Quickshell-config (CripertoShell)
+└── ~/.config/hypr/                        ← Criperto/Hyprland-config
+```
+
+> Las preferencias personales de usuario en tiempo de ejecución viven desacopladas en `~/.config/cripertoshell/`.
+
+---
+
+## 2. Cómo funciona la cadena de colores
+
+### 2.1 Punto de entrada: `CripertoShell/scripts/wallpaper.sh`
+
+```
+wallpaper.sh <ruta_archivo>
+   ├── Si es video/gif → ffmpeg extrae frame de análisis
+   ├── wal -i imagen --backend matugen
+   │      └── genera paletas en ~/.cache/wal/* desde ~/.config/wal/templates/*
+   ├── ~/.cache/wal/pywal.{kvconfig,svg} → Kvantum (symlinks en vivo para Qt5/Qt6)
+   └── ~/.config/wal/postrun/gtk-pywal.sh → recolorea GTK3/GTK4 (CripertoGTK)
+```
+
+### 2.2 Symlinks dinámicos vs archivos reales
+
+Este setup minimiza los symlinks al mínimo estrictamente necesario para sincronización dinámica y actualizaciones de repos:
+
+| Symlink dinámico | Destino | Motivo |
+|---|---|---|
+| `~/.config/Kvantum/pywal/pywal.kvconfig` | `~/.cache/wal/pywal.kvconfig` | Kvantum lee los colores regenerados en vivo |
+| `~/.config/Kvantum/pywal/pywal.svg` | `~/.cache/wal/pywal.svg` | Tema SVG dinámico de Kvantum |
+| `~/.config/wal/postrun/gtk-pywal.sh` | `~/.config/quickshell/CripertoShell/scripts/theme/gtk/gtk-pywal.sh` | Actualizaciones directas desde `Quickshell-config` |
+| `~/.local/bin/{qs-helper,qs-reload,qs-slurp}` | `~/.config/quickshell/CripertoShell/...` | Comandos en `$PATH` |
+| `~/.config/quickshell/CripertoShell/bin/qs-helper` | `../tools/qs-helper/target/release/qs-helper` | Binario Rust compilado |
+
+Los templates de `wal/templates/*`, `gtk-4.0/{assets,gtk-dark.css}` y `~/.local/share/themes/{CripertoGTK,CripertoBridge}` se despliegan como **archivos reales**.
+
+---
+
+## 3. Instalación Automatizada
+
+```bash
+cd ~/Proyectos/OS
+chmod +x setup.sh
+./setup.sh
+```
+
+Opciones útiles:
+
+- `./setup.sh --yes`: acepta confirmaciones automáticamente.
+- `./setup.sh --skip-pkgs`: omite instalación vía `paru` (útil si ya instalaste `paquetes.txt`).
+- `./setup.sh --skip-clone`: usa los repositorios ya presentes en `~/.config/quickshell` y `~/.config/hypr`.
+- `./setup.sh --with-raiz`: instala además `/etc/pacman.d/hooks/pywal-matugen.hook` y el backend `matugen.py` en `pywal/backends/` vía `sudo`.
+- `./setup.sh --check-only`: audita binarios, repos, caché de pywal y symlinks rotos sin modificar nada.
+
+Para ejecutar CripertoShell de forma independiente tras clonar solo `Quickshell-config`:
+
+```bash
+~/.config/quickshell/CripertoShell/scripts/bootstrap-shell.sh
+quickshell -c CripertoShell -d
+```
+
+---
+
+## 4. Troubleshooting
+
+| Síntoma | Causa probable / solución |
+|---|---|
+| Apps Qt no cambian de color | Verificar `kvantummanager --set pywal` y variables `QT_STYLE_OVERRIDE=kvantum` / `QT_QPA_PLATFORMTHEME=qt6ct` |
+| `wal --backend matugen` falla | Ejecutar `./setup.sh --with-raiz` para copiar `matugen.py` y `matugenlight.py` a `pywal/backends/` |
+| `qs-helper` no responde | Verificar que `rust` (`cargo`) esté instalado y ejecutar `CripertoShell/scripts/build-helper.sh` |
+| Diagnóstico completo del entorno | Ejecutar `./setup.sh --check-only` |

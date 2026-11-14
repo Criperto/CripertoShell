@@ -1,0 +1,38 @@
+{
+  "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/master/doc/json_schema.json",
+  "display": {
+    "separator": " ❯ "
+  },
+  "modules": [
+    "title",
+    { "type": "custom", "format": "┌──────────────────────────────────────────" },
+    { "type": "os",           "key": "│ 󰻀 Sistema" },
+    { "type": "host",         "key": "│ 󰌢 Equipo" },
+    { "type": "kernel",       "key": "│ 󰒔 Kernel" },
+    { "type": "uptime",       "key": "│ 󰅐 Tiempo encendido" },
+    { "type": "packages",     "key": "│ 󰏗 Paquetes" },
+    { "type": "shell",        "key": "│ 󰆍 Shell" },
+    { "type": "custom", "format": "├──────────────────────────────────────────" },
+    { "type": "display",      "key": "│ 󰍹 Pantalla" },
+    { "type": "de",           "key": "│ 󰧨 Entorno" },
+    { "type": "wm",           "key": "│ 󱂬 Gestor de ventanas" },
+    { "type": "wmtheme",      "key": "│ 󰉼 Tema WM" },
+    { "type": "theme",        "key": "│ 󰏘 Tema" },
+    { "type": "icons",        "key": "│ 󰀻 Íconos" },
+    { "type": "font",         "key": "│ 󰛖 Fuente" },
+    { "type": "cursor",       "key": "│ 󰳽 Cursor" },
+    { "type": "terminal",     "key": "│ 󰄛 Terminal" },
+    { "type": "terminalfont", "key": "│ 󰛖 Fuente terminal" },
+    { "type": "custom", "format": "├──────────────────────────────────────────" },
+    { "type": "cpu",          "key": "│ 󰻠 CPU" },
+    { "type": "gpu",          "key": "│ 󰍛 GPU" },
+    { "type": "memory",       "key": "│ 󰍜 Memoria" },
+    { "type": "swap",         "key": "│ 󰓡 Swap" },
+    { "type": "disk",         "key": "│ 󰋊 Disco" },
+    { "type": "localip",      "key": "│ 󰩠 IP local" },
+    { "type": "locale",       "key": "│ 󰌏 Idioma" },
+    { "type": "custom", "format": "└──────────────────────────────────────────" },
+    "break",
+    "colors"
+  ]
+}

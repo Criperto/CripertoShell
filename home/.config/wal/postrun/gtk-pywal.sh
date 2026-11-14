@@ -1,0 +1,1 @@
+../../quickshell/CripertoShell/scripts/theme/gtk/gtk-pywal.sh

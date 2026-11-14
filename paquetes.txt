@@ -1,0 +1,157 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Dependencias del entorno Hyprland + Quickshell + Pywal/Matugen
+# Arch Linux — pacman + AUR (gestionado vía paru).
+# ─────────────────────────────────────────────────────────────────────────────
+
+# ── Núcleo y Shell ───────────────────────────────────────────────────────────
+# paru                 → AUR helper (gestor pacman + AUR unificado)
+# quickshell-git       → binario `qs` + módulos QML (Quickshell, .Io, .Wayland,
+#                        .Hyprland, .Widgets, .Services.*)  [AUR]
+# hyprland             → compositor Wayland, `hyprctl`
+# hyprsunset           → filtro de luz azul en tiempo real para Hyprland
+# hypridle             → daemon de inactividad / bloqueo de Hyprland
+#
+# ── Temas Visuales (GTK y Qt) ────────────────────────────────────────────────
+# kvantum              → motor de temas SVG/coloreado para Qt5/Qt6
+# kvantum-qt5          → integración Kvantum para Qt5
+# qt5ct                → configuración de estilo/fuente/iconos para Qt5
+# qt6ct                → configuración de estilo/fuente/iconos para Qt6
+# xsettingsd           → sincronización de tema GTK (CripertoGTK) en Wayland/XWayland
+# whitesur-icon-theme  → tema de iconos WhiteSur-dark para CripertoGTK [AUR]
+# python-pywal16-git   → generador de paletas de 16 colores y plantillas (wal) [AUR]
+# matugen              → generador Material You (backend por defecto de wallpaper.sh)
+# python-materialyoucolor → librería de color Material You para Python [AUR]
+# imagemagick          → `magick` (procesamiento de imágenes y paletas)
+#
+# ── Audio / PipeWire ─────────────────────────────────────────────────────────
+# pipewire             → servidor multimedia principal
+# pipewire-pulse       → emulación PulseAudio para PipeWire
+# wireplumber          → gestor de sesiones PipeWire
+# libpulse             → `pactl` (control de sinks/sources y volumen)
+# playerctl            → control de reproductores MPRIS
+#
+# ── Red / Bluetooth ──────────────────────────────────────────────────────────
+# networkmanager       → `nmcli` (gestión de conexiones de red)
+# bluez                → stack Bluetooth
+# bluez-utils          → `bluetoothctl` (control de dispositivos)
+#
+# ── Wayland / Portapapeles / Captura / Bloqueo ──────────────────────────────
+# wl-clipboard         → `wl-copy` / `wl-paste`
+# cliphist             → gestor de historial del portapapeles
+# grim                 → captura de pantalla
+# slurp                → selección de área de pantalla
+# wayfreeze-git        → congela la pantalla para capturas de área [AUR]
+# wf-recorder          → grabador de pantalla Wayland
+# gpu-screen-recorder  → grabador de pantalla por hardware
+# xdg-utils            → `xdg-open`
+# xdg-user-dirs        → `xdg-user-dir`
+# archlinux-xdg-menu   → generación de menús XDG para aplicaciones
+# pam                  → autenticación de bloqueo de sesión (Quickshell.Services.Pam)
+# polkit-kde-agent     → agente de autenticación gráfica polkit
+#
+# ── Notificaciones / Energía / IPC / Utilidades ──────────────────────────────
+# libnotify            → `notify-send`
+# glib2                → `gsettings` (lectura/escritura de temas y esquemas)
+# socat                → IPC sockets para Hyprland
+# jq                   → procesador JSON para scripts
+# inotify-tools        → `inotifywait` (watcher de DND, locks y archivos)
+# power-profiles-daemon → gestión de perfiles de energía (`powerprofilesctl`)
+# upower               → monitor de estado de batería y energía
+# cpupower             → `cpupower frequency-set` (control auxiliar de CPU)
+#
+# ── Multimedia / Terminal / Visores ──────────────────────────────────────────
+# kitty                → terminal por defecto
+# fastfetch            → información del sistema en terminal
+# bottom               → `btm` (monitor de sistema)
+# nautilus             → explorador de archivos GTK
+# swayimg              → visor de imágenes ligero para Wayland
+# mpvpaper             → wallpapers animados de video [AUR]
+# awww                 → daemon de fondos de pantalla Wayland [AUR]
+# ffmpeg               → thumbnails y procesamiento de video para wallpapers
+# pastel               → manipulación de colores CLI para scripts
+# libqalculate         → `qalc` (calculadora CLI embebida)
+# gnome-calculator     → calculadora GTK
+#
+# ── Compilación / Scripts ────────────────────────────────────────────────────
+# rust                 → compilador cargo para binario nativo qs-helper
+# python               → intérprete de Python 3 (requerido por pywal)
+# nwg-displays         → gestor gráfico de monitores Hyprland
+#
+# ── Tipografía (Google Sans) ─────────────────────────────────────────────────
+# ttf-google-sans-code-vf [AUR]
+# ttf-google-sans-code-nf [AUR]
+# ttf-google-sans         [AUR]
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Comando de instalación (paru maneja pacman + AUR, --needed no reinstala)
+# ─────────────────────────────────────────────────────────────────────────────
+
+paru -S --needed \
+    paru \
+    quickshell-git \
+    hyprland \
+    hyprsunset \
+    hypridle \
+    kvantum \
+    kvantum-qt5 \
+    qt5ct \
+    qt6ct \
+    xsettingsd \
+    python-pywal16-git \
+    matugen \
+    python-materialyoucolor \
+    imagemagick \
+    pipewire \
+    pipewire-pulse \
+    wireplumber \
+    libpulse \
+    playerctl \
+    networkmanager \
+    bluez \
+    bluez-utils \
+    wl-clipboard \
+    cliphist \
+    grim \
+    slurp \
+    wayfreeze-git \
+    wf-recorder \
+    gpu-screen-recorder \
+    xdg-utils \
+    xdg-user-dirs \
+    archlinux-xdg-menu \
+    pam \
+    polkit-kde-agent \
+    libnotify \
+    glib2 \
+    socat \
+    jq \
+    inotify-tools \
+    power-profiles-daemon \
+    upower \
+    cpupower \
+    kitty \
+    fastfetch \
+    bottom \
+    nautilus \
+    swayimg \
+    mpvpaper \
+    awww \
+    ffmpeg \
+    pastel \
+    libqalculate \
+    gnome-calculator \
+    rust \
+    python \
+    nwg-displays \
+    whitesur-icon-theme \
+    ttf-google-sans-code-vf \
+    ttf-google-sans-code-nf \
+    ttf-google-sans
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Opcionales (instalar según hardware / gusto)
+# ─────────────────────────────────────────────────────────────────────────────
+
+# paru -S --needed nvidia-utils   # solo si tenés GPU NVIDIA y querés stats GPU
+# paru -S --needed razer-cli       # solo si usás mouse Razer con drivermode

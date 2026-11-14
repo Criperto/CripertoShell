@@ -1,0 +1,7 @@
+# Wallpaper por Defecto — Créditos y Origen
+
+URL: https://wallhaven.cc/w/lyrmqy
+Wallhaven ID: lyrmqy
+Tema: Aurora Boreal / Northern Lights sobre paisaje nevado nocturno
+Resolución original: 2000x1125
+Uso: Wallpaper predeterminado del instalador (setup.sh) para extracción de paleta Material You (backend matugen) y tema inicial.

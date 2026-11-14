@@ -1,0 +1,34 @@
+# Rutas genéricas sincronizadas por snapshot.sh desde ~ hacia OS/home/
+# EXCLUIDOS intencionalmente:
+#   - .config/quickshell      (repo independiente: Criperto/Quickshell-config)
+#   - .config/hypr            (repo independiente: Criperto/Hyprland-config)
+#   - .config/cripertoshell   (presets/estado personal de runtime)
+#   - .config/yay             (preferencias personales AUR)
+#   - .config/mimeapps.list   (asociaciones locales del usuario)
+#   - .config/gtk-3.0/bookmarks (marcadores locales del usuario)
+#   - .icons/*                (cursores personales)
+#   - .local/share/themes/Criperto* (gestionados desde Quickshell-config)
+
+.config/fastfetch/config.jsonc
+.config/fontconfig
+.config/gtk-3.0/settings.ini
+.config/gtk-4.0/settings.ini
+.config/gtk-4.0/windows-assets
+.config/kitty/kitty.conf
+.config/kitty/current-theme.conf
+.config/Kvantum/kvantum.kvconfig
+.config/Kvantum/pywal
+.config/mpv/mpv.conf
+.config/nvim
+.config/qt5ct
+.config/qt6ct
+.config/wal/backends/matugen.py
+.config/wal/backends/matugenlight.py
+.config/wal/backends/pywal-matugen.hook
+.config/wal/postrun/gtk-pywal.sh
+.config/wal/templates/colors-hyprland.conf
+.config/wal/templates/pywal.json
+.config/wal/templates/pywal.kvconfig
+.config/wal/templates/pywal.svg
+.config/xdg-desktop-portal
+.config/xsettingsd
