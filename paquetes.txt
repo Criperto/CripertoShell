@@ -40,7 +40,6 @@
 # cliphist             → gestor de historial del portapapeles
 # grim                 → captura de pantalla
 # slurp                → selección de área de pantalla
-# wayfreeze-git        → congela la pantalla para capturas de área [AUR]
 # wf-recorder          → grabador de pantalla Wayland
 # gpu-screen-recorder  → grabador de pantalla por hardware
 # xdg-utils            → `xdg-open`
@@ -114,7 +113,6 @@ paru -S --needed \
     cliphist \
     grim \
     slurp \
-    wayfreeze-git \
     wf-recorder \
     gpu-screen-recorder \
     xdg-utils \
