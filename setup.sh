@@ -89,6 +89,13 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
+if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
+    printf "\n  ${C_RED}[ERROR]${C_RST} No ejecutes %s con sudo ni como root.\n" "$(basename "$0")" >&2
+    printf "  Ejecutalo como tu usuario normal: ./%s\n" "$(basename "$0")" >&2
+    printf "  (El instalador pedirá sudo solo cuando sea necesario para paquetes o sistema.)\n\n" >&2
+    exit 1
+fi
+
 # ── Helpers de symlinks (bash + realpath puro, cero Python) ───────────────────
 _link_rel() {
     local target="$1"

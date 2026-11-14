@@ -76,10 +76,10 @@
 # python               → intérprete de Python 3 (requerido por pywal)
 # nwg-displays         → gestor gráfico de monitores Hyprland
 #
-# ── Tipografía (Google Sans) ─────────────────────────────────────────────────
-# ttf-google-sans-code-vf [AUR]
-# ttf-google-sans-code-nf [AUR]
-# ttf-google-sans         [AUR]
+# ── Tipografía (Google Sans + Nerd Symbols) ──────────────────────────────────
+# ttf-google-sans         [AUR] → Google Sans & Google Sans Display
+# ttf-google-sans-code-vf [AUR] → Google Sans Code
+# ttf-nerd-fonts-symbols        → iconos Nerd Font (extra)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -144,7 +144,7 @@ paru -S --needed \
     nwg-displays \
     whitesur-icon-theme \
     ttf-google-sans-code-vf \
-    ttf-google-sans-code-nf \
+    ttf-nerd-fonts-symbols \
     ttf-google-sans
 
 # ─────────────────────────────────────────────────────────────────────────────

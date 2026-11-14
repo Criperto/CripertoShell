@@ -12,7 +12,7 @@ Para respetar las licencias de cada tipografía, **ningún archivo binario `.ttf
 |---|---|---|---|
 | `ttf-google-sans` | `Google Sans`, `Google Sans Display` | https://flutter.googlesource.com/gallery-assets · https://aur.archlinux.org/packages/ttf-google-sans | Propietaria de Google LLC (distribuida vía Flutter Gallery assets en AUR) |
 | `ttf-google-sans-code-vf` | `Google Sans Code` (variable TTF) | https://github.com/googlefonts/googlesans-code | **SIL Open Font License 1.1** (`OFL-1.1`) |
-| `ttf-google-sans-code-nf` | `Google Sans Code Nerd Font` | https://github.com/wylu1037/google-sans-code-nerd-font | **MIT License** |
+| `ttf-nerd-fonts-symbols` | Símbolos / iconos Nerd Fonts (repo oficial `extra`) | https://github.com/ryanoasis/nerd-fonts | **MIT License** |
 
 ---
 
