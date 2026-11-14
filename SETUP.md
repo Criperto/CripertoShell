@@ -11,6 +11,7 @@ El objetivo: **clonar un solo repo e instalar el entorno completo**, manteniendo
 ```
 Proyectos/OS/                              ← este repo (CripertoOS — entrada pública)
 ├── SETUP.md                               ← esta guía
+├── THIRD_PARTY_LICENSES.md                ← licencias de terceros (fuentes, temas, iconos)
 ├── WALLPAPER_CREDITS.txt                  ← créditos del wallpaper por defecto
 ├── default-wallpaper.jpg                  ← wallpaper de fallback/semilla inicial
 ├── paquetes.txt                           ← lista de dependencias pacman + AUR (paru)
@@ -65,6 +66,8 @@ cd ~/Proyectos/OS
 chmod +x setup.sh
 ./setup.sh
 ```
+
+`setup.sh` clona automáticamente `Quickshell-config` y `Hyprland-config` (`main`) desde GitHub (si alguno aún es privado u offline, usa como fallback temporal las copias locales incluidas en `OS/home/.config/`), aplica la fuente por defecto **Google Sans 12** / **Google Sans Code 12** en GTK, Qt y Kitty, compila `qs-helper` y configura los symlinks dinámicos mínimos.
 
 Opciones útiles:
 

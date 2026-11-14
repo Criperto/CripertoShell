@@ -112,10 +112,14 @@ _fix_symlinks() {
     _link_rel "$XDG_CACHE_HOME/wal/pywal.kvconfig" "$XDG_CONFIG_HOME/Kvantum/pywal/pywal.kvconfig"
     _link_rel "$XDG_CACHE_HOME/wal/pywal.svg"      "$XDG_CONFIG_HOME/Kvantum/pywal/pywal.svg"
 
-    # 2) Postrun GTK y utilidades CLI si CripertoShell está presente
+    # 2) Postrun GTK, Qt QSS y utilidades CLI si CripertoShell está presente
     if [[ -d "$qs_dir" ]]; then
         if [[ -f "$qs_dir/scripts/theme/gtk/gtk-pywal.sh" ]]; then
             _link_rel "$qs_dir/scripts/theme/gtk/gtk-pywal.sh" "$XDG_CONFIG_HOME/wal/postrun/gtk-pywal.sh"
+        fi
+        if [[ -f "$qs_dir/scripts/theme/qt/criperto-overrides.qss" ]]; then
+            _link_rel "$qs_dir/scripts/theme/qt/criperto-overrides.qss" "$XDG_CONFIG_HOME/qt5ct/qss/criperto-overrides.qss"
+            _link_rel "$qs_dir/scripts/theme/qt/criperto-overrides.qss" "$XDG_CONFIG_HOME/qt6ct/qss/criperto-overrides.qss"
         fi
         if [[ -f "$qs_dir/scripts/qs-reload" ]]; then
             ln -sfn "$qs_dir/scripts/qs-reload" "$local_bin/qs-reload"
@@ -124,6 +128,7 @@ _fix_symlinks() {
             ln -sfn "$qs_dir/scripts/qs-slurp" "$local_bin/qs-slurp"
         fi
         if [[ -x "$qs_dir/tools/qs-helper/target/release/qs-helper" ]]; then
+            mkdir -p "$qs_dir/bin"
             ln -sfn "../tools/qs-helper/target/release/qs-helper" "$qs_dir/bin/qs-helper"
             ln -sfn "$qs_dir/tools/qs-helper/target/release/qs-helper" "$local_bin/qs-helper"
         fi
@@ -134,7 +139,7 @@ _fix_symlinks() {
 
     # 3) Verificar que no queden symlinks rotos en carpetas gestionadas
     local broken
-    broken=$(find "$XDG_CONFIG_HOME/Kvantum" "$XDG_CONFIG_HOME/wal" "$XDG_CONFIG_HOME/gtk-3.0" "$XDG_CONFIG_HOME/gtk-4.0" "$local_bin" \
+    broken=$(find "$XDG_CONFIG_HOME/Kvantum" "$XDG_CONFIG_HOME/wal" "$XDG_CONFIG_HOME/gtk-3.0" "$XDG_CONFIG_HOME/gtk-4.0" "$XDG_CONFIG_HOME/qt5ct" "$XDG_CONFIG_HOME/qt6ct" "$local_bin" \
         -maxdepth 3 -xtype l 2>/dev/null || true)
     if [[ -n "$broken" ]]; then
         while IFS= read -r b; do
@@ -191,10 +196,35 @@ phase_pkgs() {
 }
 
 # ── Fase 2: Repositorios externos (Quickshell-config & Hyprland-config) ───────
+_find_local_repo_fallback() {
+    local name="$1"
+    for cand in "$HOME_SRC/.config/$name" "$SCRIPT_DIR/$name"; do
+        if [[ -d "$cand" ]]; then
+            printf '%s\n' "$cand"
+            return 0
+        fi
+    done
+    return 1
+}
+
 _sync_repo() {
     local url="$1"
     local dest="$2"
     local label="$3"
+    local name="$4"
+    local local_fallback=""
+    local_fallback="$(_find_local_repo_fallback "$name" || true)"
+
+    if [[ "$SKIP_CLONE" -eq 1 ]]; then
+        if [[ ! -d "$dest" && -n "$local_fallback" ]]; then
+            mkdir -p "$(dirname "$dest")"
+            cp -a "$local_fallback" "$dest"
+            log_ok "$label instalado desde copia local incluida ($local_fallback)"
+        else
+            log_info "$label omitido por --skip-clone"
+        fi
+        return 0
+    fi
 
     if [[ -d "$dest/.git" ]]; then
         if [[ -n "$(git -C "$dest" status --porcelain 2>/dev/null || true)" ]]; then
@@ -202,7 +232,7 @@ _sync_repo() {
             return 0
         fi
         log_info "Actualizando $label ($dest) desde origin/$REPO_BRANCH..."
-        if git -C "$dest" pull --ff-only origin "$REPO_BRANCH"; then
+        if GIT_TERMINAL_PROMPT=0 git -C "$dest" pull --ff-only origin "$REPO_BRANCH" 2>/dev/null; then
             log_ok "$label actualizado"
         else
             log_warn "No se pudo hacer pull fast-forward en $dest; se conserva estado actual."
@@ -210,32 +240,48 @@ _sync_repo() {
         return 0
     fi
 
-    if [[ -e "$dest" ]]; then
-        local bak="${dest}.bak.$(date +%Y%m%d_%H%M%S)"
-        log_warn "$dest existe sin .git; respaldando en $bak"
-        mv "$dest" "$bak"
+    mkdir -p "$(dirname "$dest")"
+    local tmp_clone="${dest}.cloning.$$"
+    rm -rf "$tmp_clone"
+
+    log_info "Intentando clonar $label ($url)..."
+    if command -v git >/dev/null 2>&1 && GIT_TERMINAL_PROMPT=0 git clone --branch "$REPO_BRANCH" "$url" "$tmp_clone"; then
+        if [[ -e "$dest" ]]; then
+            local bak="${dest}.bak.$(date +%Y%m%d_%H%M%S)"
+            log_warn "$dest existe sin .git; respaldando en $bak"
+            mv "$dest" "$bak"
+        fi
+        mv "$tmp_clone" "$dest"
+        log_ok "$label clonado desde GitHub"
+        return 0
     fi
 
-    mkdir -p "$(dirname "$dest")"
-    log_info "Clonando $label ($url -> $dest)..."
-    git clone --branch "$REPO_BRANCH" "$url" "$dest"
-    log_ok "$label clonado"
+    rm -rf "$tmp_clone"
+    if [[ -n "$local_fallback" ]]; then
+        if [[ -e "$dest" ]]; then
+            local bak="${dest}.bak.$(date +%Y%m%d_%H%M%S)"
+            log_warn "$dest existe sin .git; respaldando en $bak"
+            mv "$dest" "$bak"
+        fi
+        log_warn "No se pudo clonar $label desde GitHub (repo privado u offline). Usando fallback local: $local_fallback"
+        cp -a "$local_fallback" "$dest"
+        log_ok "$label desplegado desde fallback local"
+        return 0
+    fi
+
+    log_fail "No se pudo clonar $label desde GitHub ni se encontró copia local incluida"
+    return 1
 }
 
 phase_repos() {
     if [[ "$SKIP_CLONE" -eq 1 ]]; then
-        log_step "Fase 2: Repositorios (omitido por --skip-clone)"
-        return
+        log_step "Fase 2: Repositorios (omitido por --skip-clone, verificando fallback local)"
+    else
+        log_step "Fase 2: Sincronización de Quickshell-config y Hyprland-config"
     fi
 
-    log_step "Fase 2: Sincronización de Quickshell-config y Hyprland-config"
-    if ! command -v git >/dev/null 2>&1; then
-        log_fail "'git' es requerido para clonar los repositorios"
-        return 1
-    fi
-
-    _sync_repo "$QUICKSHELL_REPO" "$XDG_CONFIG_HOME/quickshell" "Quickshell-config"
-    _sync_repo "$HYPRLAND_REPO"   "$XDG_CONFIG_HOME/hypr"       "Hyprland-config"
+    _sync_repo "$QUICKSHELL_REPO" "$XDG_CONFIG_HOME/quickshell" "Quickshell-config" "quickshell"
+    _sync_repo "$HYPRLAND_REPO"   "$XDG_CONFIG_HOME/hypr"       "Hyprland-config"   "hypr"
 }
 
 # ── Fase 3: Dotfiles genéricos y symlinks dinámicos ───────────────────────────
@@ -263,10 +309,21 @@ phase_dotfiles() {
     done
     [[ "$backed_up" -eq 1 ]] && log_info "Respaldo previo guardado en $backup_dir"
 
-    # Copiar árbol genérico OS/home -> $HOME (si XDG_CONFIG_HOME != $HOME/.config, ajustar destino)
-    cp -a "$HOME_SRC/.config/." "$XDG_CONFIG_HOME/"
-    if [[ -d "$HOME_SRC/.local" ]]; then
-        cp -a "$HOME_SRC/.local/." "$HOME/.local/"
+    # Copiar árbol genérico OS/home -> $HOME (omitir quickshell y hypr porque los gestiona phase_repos)
+    (
+        shopt -s dotglob nullglob
+        for item in "$HOME_SRC/.config/"*; do
+            local base
+            base="$(basename "$item")"
+            [[ "$base" == "quickshell" || "$base" == "hypr" ]] && continue
+            cp -a "$item" "$XDG_CONFIG_HOME/"
+        done
+    )
+    if [[ -d "$HOME_SRC/.local/share" ]]; then
+        cp -a "$HOME_SRC/.local/share/." "$XDG_DATA_HOME/"
+    fi
+    if [[ -d "$HOME_SRC/.local/bin" ]]; then
+        cp -a "$HOME_SRC/.local/bin/." "$HOME/.local/bin/"
     fi
 
     # Limpiar legado de instalaciones anteriores: assets symlinks en gtk-3.0, gtk.css de user override en gtk-3.0, assets/assets recursivo en gtk-4.0
@@ -391,12 +448,22 @@ phase_themes() {
 
     simulate_background_cache
 
+    # Fuente por defecto en GTK 2 (.gtkrc-2.0) y gsettings
+    local gtk2="$HOME/.gtkrc-2.0"
+    if [[ -f "$gtk2" ]] && grep -q '^gtk-font-name' "$gtk2"; then
+        sed -i 's|^gtk-font-name=.*|gtk-font-name="Google Sans 12"|' "$gtk2"
+    else
+        printf 'gtk-font-name="Google Sans 12"\n' >> "$gtk2"
+    fi
+
     # Aplicar gsettings si hay sesión D-Bus activa
     if command -v gsettings >/dev/null 2>&1 && [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
         gsettings set org.gnome.desktop.interface gtk-theme "CripertoGTK" 2>/dev/null || true
         gsettings set org.gnome.desktop.interface icon-theme "WhiteSur-dark" 2>/dev/null || true
         gsettings set org.gnome.desktop.interface cursor-theme "Adwaita" 2>/dev/null || true
         gsettings set org.gnome.desktop.interface font-name "Google Sans 12" 2>/dev/null || true
+        gsettings set org.gnome.desktop.interface document-font-name "Google Sans 12" 2>/dev/null || true
+        gsettings set org.gnome.desktop.interface monospace-font-name "Google Sans Code 12" 2>/dev/null || true
     fi
 
     if command -v kvantummanager >/dev/null 2>&1; then
@@ -491,6 +558,12 @@ phase_verify() {
         log_warn "qs-helper no ejecutable en ~/.local/bin/qs-helper"
     fi
 
+    if command -v fc-list >/dev/null 2>&1 && [[ -n "$(fc-list "Google Sans" file 2>/dev/null || true)" ]]; then
+        log_ok "Fuente disponible: Google Sans"
+    else
+        log_warn "Fuente Google Sans no detectada en fc-list (instalar ttf-google-sans vía AUR)"
+    fi
+
     for f in colors colors.json pywal.kvconfig pywal.svg; do
         if [[ -s "$XDG_CACHE_HOME/wal/$f" ]]; then
             log_ok "Cache pywal: $f"
@@ -504,7 +577,7 @@ phase_verify() {
     done
 
     local broken_after=""
-    for d in "$XDG_CONFIG_HOME/Kvantum" "$XDG_CONFIG_HOME/wal" "$XDG_CONFIG_HOME/gtk-3.0" "$XDG_CONFIG_HOME/gtk-4.0" "$HOME/.local/bin"; do
+    for d in "$XDG_CONFIG_HOME/Kvantum" "$XDG_CONFIG_HOME/wal" "$XDG_CONFIG_HOME/gtk-3.0" "$XDG_CONFIG_HOME/gtk-4.0" "$XDG_CONFIG_HOME/qt5ct" "$XDG_CONFIG_HOME/qt6ct" "$HOME/.local/bin"; do
         [[ -d "$d" ]] || continue
         broken_after+="$(find "$d" -maxdepth 3 -xtype l 2>/dev/null || true)"
     done
