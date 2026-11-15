@@ -44,7 +44,6 @@
 # wl-clipboard         → `wl-copy` / `wl-paste`
 # cliphist             → gestor de historial del portapapeles
 # grim                 → captura de pantalla
-# slurp                → selección de área de pantalla
 # wf-recorder          → grabador de pantalla Wayland
 # gpu-screen-recorder  → grabador de pantalla por hardware
 # xdg-utils            → `xdg-open`
@@ -69,8 +68,6 @@
 # bottom               → `btm` (monitor de sistema)
 # nautilus             → explorador de archivos GTK
 # swayimg              → visor de imágenes ligero para Wayland
-# mpvpaper             → wallpapers animados de video [AUR]
-# awww                 → daemon de fondos de pantalla Wayland [AUR]
 # ffmpeg               → thumbnails y procesamiento de video para wallpapers
 # pastel               → manipulación de colores CLI para scripts
 # libqalculate         → `qalc` (calculadora CLI embebida)
@@ -118,7 +115,6 @@ paru -S --needed \
     wl-clipboard \
     cliphist \
     grim \
-    slurp \
     wf-recorder \
     gpu-screen-recorder \
     xdg-utils \
@@ -139,8 +135,6 @@ paru -S --needed \
     bottom \
     nautilus \
     swayimg \
-    mpvpaper \
-    awww \
     ffmpeg \
     pastel \
     libqalculate \
