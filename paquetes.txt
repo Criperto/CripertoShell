@@ -5,10 +5,12 @@
 
 # ── Núcleo y Shell ───────────────────────────────────────────────────────────
 # paru                 → AUR helper (gestor pacman + AUR unificado)
-# quickshell-git       → binario `qs` + módulos QML (Quickshell, .Io, .Wayland,
-#                        .Hyprland, .Widgets, .Services.*)  [AUR]
-#                        (fallback oficial: extra/quickshell si falla AUR;
-#                         setup.sh bloquea noctalia-qs con IgnorePkg)
+# quickshell           → binario `qs` + módulos QML (Quickshell, .Io, .Wayland,
+#                        .Hyprland, .Widgets, .Services.*)
+#                        Por defecto setup.sh instala el paquete precompilado
+#                        (`quickshell` / `extra/quickshell`) o `aur/quickshell-git`
+#                        si el usuario elige compilarlo desde AUR.
+#                        (`noctalia-qs` solo se ignora dinámicamente si se detecta)
 # hyprland             → compositor Wayland, `hyprctl`
 # hyprsunset           → filtro de luz azul en tiempo real para Hyprland
 # hypridle             → daemon de inactividad / bloqueo de Hyprland
@@ -91,7 +93,7 @@
 
 paru -S --needed \
     paru \
-    quickshell-git \
+    quickshell \
     hyprland \
     hyprsunset \
     hypridle \

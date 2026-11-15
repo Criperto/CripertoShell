@@ -27,6 +27,11 @@ SKIP_CLONE="${SKIP_CLONE:-0}"
 SKIP_SERVICES="${SKIP_SERVICES:-0}"
 WITH_RAIZ="${WITH_RAIZ:-0}"
 NO_WALLPAPER="${NO_WALLPAPER:-0}"
+QS_PKG_MODE="${QS_PKG_MODE:-}"
+SKIP_REMBG="${SKIP_REMBG:-0}"
+
+PRIV_MODE=""
+SUDO_KEEPALIVE_PID=""
 
 FAIL_COUNT=0
 WARN_COUNT=0
@@ -62,9 +67,12 @@ Opciones:
   -y, --yes           Acepta confirmaciones automáticamente
       --check-only    Solo verifica entorno, repos y enlaces (sin modificar archivos)
       --skip-pkgs     Omite instalación de paquetes (paquetes.txt)
+      --qs-bin        Usa quickshell precompilado desde repositorios pacman
+      --qs-git        Compila aur/quickshell-git desde AUR
       --skip-clone    Omite git clone/pull de Quickshell-config y Hyprland-config
       --skip-services Omite habilitación de servicios systemd (NetworkManager, bluetooth, etc.)
-      --with-raiz     Instala hooks/archivos de sistema (pacman hook + matugen.py vía sudo)
+      --skip-rembg    Omite la configuración interactiva de rembg para el Lockscreen
+      --with-raiz     Instala hooks/archivos de sistema (pacman hook + matugen.py vía elevación)
       --no-wallpaper  Omite generación inicial de paleta pywal / wallpaper cache
   -h, --help          Muestra esta ayuda
 
@@ -72,6 +80,7 @@ Variables opcionales:
   QUICKSHELL_REPO     URL git de CripertoShell (default: $QUICKSHELL_REPO)
   HYPRLAND_REPO       URL git de Hyprland-config (default: $HYPRLAND_REPO)
   REPO_BRANCH         Rama a clonar/actualizar (default: $REPO_BRANCH)
+  QS_PKG_MODE         Modo de paquete Quickshell: bin | git
 EOF
 }
 
@@ -81,8 +90,11 @@ _parse_args() {
             -y|--yes)       AUTO_YES=1; shift ;;
             --check-only)   CHECK_ONLY=1; shift ;;
             --skip-pkgs)     SKIP_PKGS=1; shift ;;
+            --qs-bin)        QS_PKG_MODE="bin"; shift ;;
+            --qs-git)        QS_PKG_MODE="git"; shift ;;
             --skip-clone)    SKIP_CLONE=1; shift ;;
             --skip-services) SKIP_SERVICES=1; shift ;;
+            --skip-rembg)    SKIP_REMBG=1; shift ;;
             --with-raiz)     WITH_RAIZ=1; shift ;;
             --no-wallpaper) NO_WALLPAPER=1; shift ;;
             -h|--help)      usage; exit 0 ;;
@@ -95,9 +107,127 @@ _assert_non_root() {
     if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
         printf "\n  ${C_RED}[ERROR]${C_RST} No ejecutes %s con sudo ni como root.\n" "$(basename "$0")" >&2
         printf "  Ejecutalo como tu usuario normal: ./%s\n" "$(basename "$0")" >&2
-        printf "  (El instalador pedirá sudo solo cuando sea necesario para paquetes o sistema.)\n\n" >&2
+        printf "  (El instalador pedirá sudo o pkexec solo cuando sea necesario.)\n\n" >&2
         exit 1
     fi
+}
+
+# ── Escalado de privilegios unificado (sudo -A / sudo / pkexec) ──────────────
+_detect_sudo_askpass() {
+    [[ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]] || return 1
+    if [[ -n "${SUDO_ASKPASS:-}" && -x "${SUDO_ASKPASS:-}" ]]; then
+        return 0
+    fi
+    local cand resolved=""
+    for cand in \
+        ksshaskpass \
+        /usr/lib/ssh/ksshaskpass \
+        cosmic-askpass \
+        gnome-ssh-askpass \
+        /usr/lib/seahorse/ssh-askpass \
+        /usr/lib/openssh/gnome-ssh-askpass \
+        lxqt-openssh-askpass \
+        x11-ssh-askpass \
+        /usr/lib/ssh/x11-ssh-askpass \
+        ssh-askpass \
+        /usr/lib/ssh/ssh-askpass
+    do
+        if [[ "$cand" == /* ]]; then
+            [[ -x "$cand" ]] && resolved="$cand"
+        else
+            resolved="$(command -v "$cand" 2>/dev/null || true)"
+        fi
+        if [[ -n "$resolved" && -x "$resolved" ]]; then
+            export SUDO_ASKPASS="$resolved"
+            return 0
+        fi
+    done
+    return 1
+}
+
+_user_can_sudo() {
+    command -v sudo >/dev/null 2>&1 || return 1
+    if sudo -n true 2>/dev/null; then
+        return 0
+    fi
+    if ! id -Gn 2>/dev/null | tr ' ' '\n' | grep -qxE 'wheel|sudo|admin'; then
+        local out
+        out="$(LC_ALL=C sudo -n -l 2>&1 || true)"
+        if [[ "$out" == *"may not run sudo"* || "$out" == *"not in the sudoers"* ]]; then
+            return 1
+        fi
+    fi
+    return 0
+}
+
+_stop_sudo_keepalive() {
+    if [[ -n "${SUDO_KEEPALIVE_PID:-}" ]]; then
+        kill "$SUDO_KEEPALIVE_PID" 2>/dev/null || true
+        SUDO_KEEPALIVE_PID=""
+    fi
+}
+
+_start_sudo_keepalive() {
+    if [[ -n "${SUDO_KEEPALIVE_PID:-}" ]] && kill -0 "$SUDO_KEEPALIVE_PID" 2>/dev/null; then
+        return 0
+    fi
+    (
+        while kill -0 "$$" 2>/dev/null; do
+            sudo -n true 2>/dev/null || break
+            sleep 50
+        done
+    ) >/dev/null 2>&1 &
+    SUDO_KEEPALIVE_PID=$!
+    trap _stop_sudo_keepalive EXIT INT TERM
+}
+
+_init_privilege_escalation() {
+    if [[ -n "${PRIV_MODE:-}" ]]; then
+        return 0
+    fi
+
+    if _user_can_sudo; then
+        if _detect_sudo_askpass; then
+            if sudo -A -v 2>/dev/null; then
+                PRIV_MODE="sudo-askpass"
+                _start_sudo_keepalive
+                log_ok "Autenticación sudo (-A askpass: $SUDO_ASKPASS) activa"
+                return 0
+            fi
+        fi
+        if sudo -v; then
+            PRIV_MODE="sudo"
+            _start_sudo_keepalive
+            return 0
+        fi
+    fi
+
+    if command -v pkexec >/dev/null 2>&1; then
+        PRIV_MODE="pkexec"
+        log_warn "Usuario sin acceso sudo directo; se utilizará pkexec (Polkit) para operaciones de administrador"
+        return 0
+    fi
+
+    log_fail "No se encontró sudo ni pkexec para elevar privilegios"
+    return 1
+}
+
+_sudo() {
+    _init_privilege_escalation || return 1
+    case "$PRIV_MODE" in
+        pkexec)       pkexec "$@" ;;
+        sudo-askpass) sudo -A "$@" ;;
+        *)            sudo "$@" ;;
+    esac
+}
+
+_paru_exec() {
+    _init_privilege_escalation || return 1
+    case "$PRIV_MODE" in
+        pkexec)       paru --sudo pkexec "$@" ;;
+        sudo-askpass) paru --sudo sudo --sudoflags -A --sudoloop "$@" ;;
+        *)            paru --sudoloop "$@" ;;
+    esac
 }
 
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
@@ -244,7 +374,7 @@ _ensure_pacman_ignorepkg() {
     tmp="$(mktemp)"
     _pacman_conf_add_ignorepkg "$pkg" "$conf" > "$tmp"
     if [[ "$conf" == "/etc/pacman.conf" ]]; then
-        sudo install -m644 "$tmp" "$conf"
+        _sudo install -m644 "$tmp" "$conf"
     else
         install -m644 "$tmp" "$conf"
     fi
@@ -252,15 +382,144 @@ _ensure_pacman_ignorepkg() {
     log_ok "Agregado 'IgnorePkg = $pkg' en $conf para evitar sustituciones de CachyOS"
 }
 
+_detect_noctalia_conflict() {
+    if pacman -Qq noctalia-qs >/dev/null 2>&1; then
+        return 0
+    fi
+    local sp
+    sp="$(pacman -Sp quickshell 2>/dev/null || true)"
+    if [[ "$sp" == *noctalia-qs* ]]; then
+        return 0
+    fi
+    return 1
+}
+
+_resolve_quickshell_pkg_spec() {
+    if [[ "${QS_PKG_MODE:-bin}" == "git" ]]; then
+        printf 'aur/quickshell-git\n'
+        return 0
+    fi
+    local sp_out fname
+    sp_out="$(pacman -Sp quickshell 2>/dev/null | tail -n1 || true)"
+    fname="$(basename "$sp_out" 2>/dev/null || true)"
+    if [[ "$sp_out" == *noctalia-qs* ]] || { [[ -n "$fname" ]] && [[ "$fname" != quickshell-* ]]; }; then
+        if pacman -Si extra/quickshell >/dev/null 2>&1; then
+            printf 'extra/quickshell\n'
+            return 0
+        fi
+    fi
+    printf 'quickshell\n'
+}
+
+NOTES_REMOTE_TAG=""
+NOTES_PKG_URL=""
+NOTES_SHA_URL=""
+
+_fetch_criperto_notes_release() {
+    NOTES_REMOTE_TAG=""
+    NOTES_PKG_URL=""
+    NOTES_SHA_URL=""
+    command -v curl >/dev/null 2>&1 || return 1
+
+    local json tag="" pkg_url="" sha_url=""
+    json="$(curl -fsSL --connect-timeout 5 --max-time 20 "https://api.github.com/repos/Criperto/notes/releases/latest" 2>/dev/null || true)"
+    [[ -n "$json" ]] || return 1
+
+    if command -v jq >/dev/null 2>&1; then
+        tag="$(jq -r '.tag_name // ""' <<<"$json" 2>/dev/null || true)"
+        pkg_url="$(jq -r '[.assets[]? | select(.name | test("-x86_64\\.pkg\\.tar\\.zst$")) | .browser_download_url] | .[0] // ""' <<<"$json" 2>/dev/null || true)"
+        sha_url="$(jq -r '[.assets[]? | select(.name | test("-x86_64\\.pkg\\.tar\\.zst\\.sha256$")) | .browser_download_url] | .[0] // ""' <<<"$json" 2>/dev/null || true)"
+    else
+        tag="$(grep -Eo '"tag_name"[[:space:]]*:[[:space:]]*"[^"]+"' <<<"$json" | head -n1 | sed -E 's/.*"([^"]+)"$/\1/' || true)"
+        pkg_url="$(grep -Eo 'https://[^"]+-x86_64\.pkg\.tar\.zst' <<<"$json" | head -n1 || true)"
+        sha_url="$(grep -Eo 'https://[^"]+-x86_64\.pkg\.tar\.zst\.sha256' <<<"$json" | head -n1 || true)"
+    fi
+
+    [[ -n "$pkg_url" ]] || return 1
+    NOTES_REMOTE_TAG="${tag#v}"
+    NOTES_PKG_URL="$pkg_url"
+    NOTES_SHA_URL="$sha_url"
+    return 0
+}
+
+_install_criperto_notes() {
+    local cur_ver=""
+    if pacman -Qq criperto-notes >/dev/null 2>&1; then
+        cur_ver="$(pacman -Q criperto-notes 2>/dev/null | awk '{print $2}' | cut -d- -f1 || true)"
+    fi
+
+    if [[ -z "$NOTES_PKG_URL" ]]; then
+        _fetch_criperto_notes_release || true
+    fi
+
+    if [[ -z "$NOTES_PKG_URL" ]]; then
+        if [[ -n "$cur_ver" ]]; then
+            log_ok "criperto-notes ($cur_ver) ya disponible localmente"
+        else
+            log_warn "No se pudo descargar criperto-notes desde GitHub Releases (¿sin internet?)"
+        fi
+        return 0
+    fi
+
+    if [[ -n "$cur_ver" && -n "$NOTES_REMOTE_TAG" && "$cur_ver" == "$NOTES_REMOTE_TAG" ]]; then
+        log_ok "criperto-notes ($NOTES_REMOTE_TAG) ya está instalado"
+        return 0
+    fi
+
+    local tmp_dir pkg_name sha_name
+    tmp_dir="$(mktemp -d)"
+    pkg_name="$(basename "$NOTES_PKG_URL")"
+    log_info "Descargando $pkg_name desde GitHub Releases..."
+    if ! curl -fsSL --connect-timeout 10 --max-time 120 "$NOTES_PKG_URL" -o "$tmp_dir/$pkg_name"; then
+        rm -rf "$tmp_dir"
+        log_warn "Falló la descarga de $pkg_name (¿sin internet?)"
+        return 0
+    fi
+
+    if [[ -n "$NOTES_SHA_URL" ]]; then
+        sha_name="$(basename "$NOTES_SHA_URL")"
+        if curl -fsSL --connect-timeout 10 --max-time 30 "$NOTES_SHA_URL" -o "$tmp_dir/$sha_name"; then
+            local expected_sha actual_sha
+            expected_sha="$(awk '{print $1; exit}' "$tmp_dir/$sha_name")"
+            actual_sha="$(sha256sum "$tmp_dir/$pkg_name" | awk '{print $1}')"
+            if [[ -n "$expected_sha" && "$expected_sha" != "$actual_sha" ]]; then
+                rm -rf "$tmp_dir"
+                log_warn "Checksum SHA256 inválido para $pkg_name; instalación cancelada por seguridad"
+                return 0
+            fi
+        fi
+    fi
+
+    if _sudo pacman -U --needed --noconfirm "$tmp_dir/$pkg_name"; then
+        log_ok "criperto-notes (${NOTES_REMOTE_TAG:-última versión}) instalado correctamente"
+    else
+        log_warn "Falló 'pacman -U' para criperto-notes"
+    fi
+    rm -rf "$tmp_dir"
+}
+
 _verify_critical_packages() {
     log_info "Verificando paquetes y binarios críticos..."
+    local -a ignore_args=()
+    if _detect_noctalia_conflict; then
+        ignore_args=(--ignore noctalia-qs)
+    fi
 
     if ! command -v qs >/dev/null 2>&1; then
-        log_warn "'qs' (quickshell) no detectado tras instalación batch; reintentando aur/quickshell-git..."
-        paru -S --needed --noprovides aur/quickshell-git || true
-        if ! command -v qs >/dev/null 2>&1; then
-            log_warn "aur/quickshell-git no instaló 'qs'; intentando fallback oficial extra/quickshell..."
-            sudo pacman -S --needed --noconfirm extra/quickshell || log_warn "Falló fallback extra/quickshell"
+        if [[ "${QS_PKG_MODE:-bin}" == "git" ]]; then
+            log_warn "'qs' no detectado tras instalación batch; reintentando aur/quickshell-git..."
+            _paru_exec -S --needed --noconfirm --skipreview --noprovides "${ignore_args[@]}" aur/quickshell-git || true
+            if ! command -v qs >/dev/null 2>&1; then
+                log_warn "aur/quickshell-git no instaló 'qs'; intentando fallback oficial extra/quickshell..."
+                _sudo pacman -S --needed --noconfirm "${ignore_args[@]}" extra/quickshell || log_warn "Falló fallback extra/quickshell"
+            fi
+        else
+            log_warn "'qs' no detectado tras instalación batch; intentando fallback oficial extra/quickshell..."
+            _sudo pacman -S --needed --noconfirm "${ignore_args[@]}" extra/quickshell || true
+            if ! command -v qs >/dev/null 2>&1; then
+                log_warn "extra/quickshell no instaló 'qs'; reintentando aur/quickshell-git..."
+                _paru_exec -S --needed --noconfirm --skipreview --noprovides "${ignore_args[@]}" aur/quickshell-git || log_warn "Falló fallback aur/quickshell-git"
+            fi
         fi
     fi
     if command -v qs >/dev/null 2>&1; then
@@ -271,7 +530,7 @@ _verify_critical_packages() {
 
     if ! command -v hyprctl >/dev/null 2>&1 && ! pacman -Qq hyprland >/dev/null 2>&1; then
         log_warn "hyprland faltante tras batch; intentando instalar hyprland..."
-        sudo pacman -S --needed --noconfirm hyprland || true
+        _sudo pacman -S --needed --noconfirm hyprland || true
     fi
     if command -v hyprctl >/dev/null 2>&1 || pacman -Qq hyprland >/dev/null 2>&1; then
         log_ok "Crítico disponible: hyprland"
@@ -281,7 +540,7 @@ _verify_critical_packages() {
 
     if ! command -v wal >/dev/null 2>&1 && ! pacman -Qq python-pywal16-git >/dev/null 2>&1 && ! pacman -Qq python-pywal16 >/dev/null 2>&1; then
         log_warn "python-pywal16-git faltante tras batch; reintentando..."
-        paru -S --needed --noprovides python-pywal16-git || sudo pacman -S --needed --noconfirm python-pywal16 || true
+        _paru_exec -S --needed --noconfirm --skipreview --noprovides python-pywal16-git || _sudo pacman -S --needed --noconfirm python-pywal16 || true
     fi
     if command -v wal >/dev/null 2>&1 || pacman -Qq python-pywal16-git >/dev/null 2>&1 || pacman -Qq python-pywal16 >/dev/null 2>&1; then
         log_ok "Crítico disponible: python-pywal16 (wal)"
@@ -291,7 +550,7 @@ _verify_critical_packages() {
 
     if ! pacman -Qq python-materialyoucolor >/dev/null 2>&1; then
         log_warn "python-materialyoucolor faltante tras batch; reintentando..."
-        paru -S --needed --noprovides python-materialyoucolor || true
+        _paru_exec -S --needed --noconfirm --skipreview --noprovides python-materialyoucolor || true
     fi
     if pacman -Qq python-materialyoucolor >/dev/null 2>&1; then
         log_ok "Crítico disponible: python-materialyoucolor"
@@ -301,7 +560,7 @@ _verify_critical_packages() {
 
     if ! pacman -Qq python-pillow >/dev/null 2>&1; then
         log_warn "python-pillow faltante tras batch; reintentando..."
-        sudo pacman -S --needed --noconfirm python-pillow || true
+        _sudo pacman -S --needed --noconfirm python-pillow || true
     fi
     if pacman -Qq python-pillow >/dev/null 2>&1; then
         log_ok "Crítico disponible: python-pillow"
@@ -311,7 +570,7 @@ _verify_critical_packages() {
 
     if ! command -v matugen >/dev/null 2>&1 && ! pacman -Qq matugen >/dev/null 2>&1; then
         log_warn "matugen faltante tras batch; reintentando..."
-        paru -S --needed --noprovides matugen || sudo pacman -S --needed --noconfirm matugen || true
+        _paru_exec -S --needed --noconfirm --skipreview --noprovides matugen || _sudo pacman -S --needed --noconfirm matugen || true
     fi
     if command -v matugen >/dev/null 2>&1 || pacman -Qq matugen >/dev/null 2>&1; then
         log_ok "Crítico disponible: matugen"
@@ -337,10 +596,34 @@ phase_pkgs() {
         return 1
     fi
 
+    if [[ -z "$QS_PKG_MODE" ]]; then
+        if [[ "$AUTO_YES" -eq 0 && -t 0 ]] && { ! command -v qs >/dev/null 2>&1 || pacman -Qq noctalia-qs >/dev/null 2>&1; }; then
+            printf "\n  ¿Cómo preferís instalar Quickshell?\n"
+            printf "    1) quickshell precompilado desde pacman (recomendado, rápido)\n"
+            printf "    2) aur/quickshell-git compilado desde AUR (última versión de desarrollo)\n"
+            local qs_choice=""
+            read -r -p "  Seleccioná una opción [1/2] (default: 1): " qs_choice || true
+            if [[ "$qs_choice" == "2" ]]; then
+                QS_PKG_MODE="git"
+            else
+                QS_PKG_MODE="bin"
+            fi
+        else
+            QS_PKG_MODE="bin"
+        fi
+    fi
+
+    local qs_spec
+    qs_spec="$(_resolve_quickshell_pkg_spec)"
+
     local -a pkgs=()
     while IFS= read -r tok; do
         [[ -z "$tok" || "$tok" == "paru" ]] && continue
-        pkgs+=("$tok")
+        if [[ "$tok" == "quickshell" || "$tok" == "quickshell-git" || "$tok" == "aur/quickshell-git" || "$tok" == "extra/quickshell" ]]; then
+            pkgs+=("$qs_spec")
+        else
+            pkgs+=("$tok")
+        fi
     done < <(awk '
         /^paru -S --needed/ { in_list=1; next }
         in_list && /^[[:space:]]*$/ { in_list=0; next }
@@ -351,16 +634,117 @@ phase_pkgs() {
         }
     ' "$PAQUETES_FILE")
 
-    log_info "Paquetes declarados: ${#pkgs[@]}"
-    if confirm "¿Configurar pacman.conf (IgnorePkg noctalia-qs) y ejecutar 'paru -S --needed --noprovides' para los ${#pkgs[@]} paquetes?"; then
-        _ensure_pacman_ignorepkg "noctalia-qs"
-        if pacman -Qq noctalia-qs >/dev/null 2>&1; then
-            log_warn "Se detectó noctalia-qs instalado; removiéndolo para evitar conflicto con quickshell..."
-            sudo pacman -R --noconfirm noctalia-qs || sudo pacman -Rdd --noconfirm noctalia-qs
+    local -a already_installed=()
+    local -a to_install_repo=()
+    local -a to_install_aur=()
+    local pkg installed_flag
+
+    for pkg in "${pkgs[@]}"; do
+        installed_flag=0
+        if [[ "$pkg" == "quickshell" || "$pkg" == "extra/quickshell" ]]; then
+            if command -v qs >/dev/null 2>&1 && ! pacman -Qq noctalia-qs >/dev/null 2>&1; then
+                installed_flag=1
+            fi
+        elif [[ "$pkg" == "aur/quickshell-git" ]]; then
+            if command -v qs >/dev/null 2>&1 && pacman -Qq quickshell-git >/dev/null 2>&1; then
+                installed_flag=1
+            fi
+        else
+            if pacman -Qq "${pkg#*/}" >/dev/null 2>&1; then
+                installed_flag=1
+            fi
         fi
-        paru -S --needed --noprovides --ignore noctalia-qs "${pkgs[@]}" || \
-            log_warn "paru devolvió código distinto de cero en algún paquete (p. ej. AUR opcional/fuente); verificando paquetes críticos..."
+
+        if [[ "$installed_flag" -eq 1 ]]; then
+            already_installed+=("$pkg")
+        elif [[ "$pkg" != aur/* ]] && pacman -Si "$pkg" >/dev/null 2>&1; then
+            to_install_repo+=("$pkg")
+        else
+            to_install_aur+=("$pkg")
+        fi
+    done
+
+    local noctalia_conflict=0
+    if _detect_noctalia_conflict; then
+        noctalia_conflict=1
+    fi
+
+    local notes_pending=0
+    local notes_cur_ver=""
+    if pacman -Qq criperto-notes >/dev/null 2>&1; then
+        notes_cur_ver="$(pacman -Q criperto-notes 2>/dev/null | awk '{print $2}' | cut -d- -f1 || true)"
+    fi
+    if _fetch_criperto_notes_release; then
+        if [[ -z "$notes_cur_ver" || ( -n "$NOTES_REMOTE_TAG" && "$notes_cur_ver" != "$NOTES_REMOTE_TAG" ) ]]; then
+            notes_pending=1
+        fi
+    fi
+
+    local pending_total=$(( ${#to_install_repo[@]} + ${#to_install_aur[@]} + notes_pending ))
+    log_info "Preview → Declarados: ${#pkgs[@]} | Ya instalados: ${#already_installed[@]} | Pendientes: $pending_total"
+    if [[ "${#to_install_repo[@]}" -gt 0 ]]; then
+        printf "  ${C_BLU}Pacman (${#to_install_repo[@]}):${C_RST} %s\n" "${to_install_repo[*]}"
+    fi
+    if [[ "${#to_install_aur[@]}" -gt 0 ]]; then
+        printf "  ${C_YLW}AUR (${#to_install_aur[@]}):${C_RST}    %s\n" "${to_install_aur[*]}"
+    fi
+    if [[ "$notes_pending" -eq 1 ]]; then
+        printf "  ${C_GRN}GitHub Release:${C_RST} criperto-notes (%s .pkg.tar.zst)\n" "${NOTES_REMOTE_TAG:-última versión}"
+    elif [[ -n "$notes_cur_ver" ]]; then
+        log_info "GitHub Release: criperto-notes ($notes_cur_ver) ya instalado"
+    else
+        log_warn "GitHub Release: criperto-notes omitido (sin conexión o release inaccesible)"
+    fi
+    if [[ "$noctalia_conflict" -eq 1 ]]; then
+        log_warn "Conflicto detectado con noctalia-qs; se bloqueará vía IgnorePkg = noctalia-qs"
+    fi
+
+    if [[ "$pending_total" -eq 0 && "$noctalia_conflict" -eq 0 ]]; then
+        log_ok "Todos los paquetes declarados ya están instalados"
+        return 0
+    fi
+
+    if confirm "¿Instalar los paquetes pendientes ahora (sin preguntas intermedias ni edición de PKGBUILDs)?"; then
+        _init_privilege_escalation || return 1
+
+        local -a ignore_args=()
+        if [[ "$noctalia_conflict" -eq 1 ]]; then
+            _ensure_pacman_ignorepkg "noctalia-qs"
+            if pacman -Qq noctalia-qs >/dev/null 2>&1; then
+                log_warn "Se detectó noctalia-qs instalado; removiéndolo para evitar conflicto con quickshell..."
+                _sudo pacman -R --noconfirm noctalia-qs || _sudo pacman -Rdd --noconfirm noctalia-qs
+            fi
+            ignore_args=(--ignore noctalia-qs)
+        fi
+
+        if [[ "${#to_install_repo[@]}" -gt 0 ]]; then
+            if ! _sudo pacman -S --needed --noconfirm "${ignore_args[@]}" "${to_install_repo[@]}"; then
+                if [[ "$QS_PKG_MODE" == "bin" ]] && ! command -v qs >/dev/null 2>&1 && pacman -Si extra/quickshell >/dev/null 2>&1; then
+                    log_warn "pacman -S batch falló; reintentando repositorios forzando extra/quickshell..."
+                    local -a retry_repo=()
+                    local rpkg
+                    for rpkg in "${to_install_repo[@]}"; do
+                        if [[ "$rpkg" == "quickshell" ]]; then
+                            retry_repo+=("extra/quickshell")
+                        else
+                            retry_repo+=("$rpkg")
+                        fi
+                    done
+                    _sudo pacman -S --needed --noconfirm "${ignore_args[@]}" "${retry_repo[@]}" || \
+                        log_warn "pacman devolvió código distinto de cero; verificando críticos..."
+                else
+                    log_warn "pacman devolvió código distinto de cero; verificando críticos..."
+                fi
+            fi
+        fi
+
+        if [[ "${#to_install_aur[@]}" -gt 0 ]]; then
+            _paru_exec -S --needed --noconfirm --skipreview --noprovides "${ignore_args[@]}" "${to_install_aur[@]}" || \
+                log_warn "paru devolvió código distinto de cero en algún paquete AUR; verificando paquetes críticos..."
+        fi
+
         _verify_critical_packages
+        _install_criperto_notes
         log_ok "Paquetes procesados"
     else
         log_warn "Instalación de paquetes omitida por el usuario"
@@ -1301,7 +1685,7 @@ _install_pywal_matugen_backends() {
             [[ -d "$d" ]] || continue
             for py_name in matugen.py matugenlight.py; do
                 if [[ -f "$backends_src/$py_name" ]]; then
-                    sudo install -Dm644 "$backends_src/$py_name" "$d/$py_name"
+                    _sudo install -Dm644 "$backends_src/$py_name" "$d/$py_name"
                 fi
             done
             log_ok "Backends matugen instalados en $d"
@@ -1314,7 +1698,7 @@ _install_pywal_matugen_backends() {
 
     local hook_src="$backends_src/pywal-matugen.hook"
     if [[ -f "$hook_src" ]]; then
-        sudo install -Dm644 "$hook_src" "/etc/pacman.d/hooks/pywal-matugen.hook"
+        _sudo install -Dm644 "$hook_src" "/etc/pacman.d/hooks/pywal-matugen.hook"
         log_ok "Instalado /etc/pacman.d/hooks/pywal-matugen.hook"
     fi
 }
@@ -1497,6 +1881,35 @@ phase_themes() {
 }
 
 # ── Fase 5: Post-instalación y servicios ──────────────────────────────────────
+_setup_rembg_lockscreen() {
+    if [[ "$SKIP_REMBG" -eq 1 ]]; then
+        log_info "Configuración de rembg omitida (--skip-rembg)"
+        return 0
+    fi
+
+    local rembg_script="$XDG_CONFIG_HOME/quickshell/CripertoShell/scripts/rembg/setup_rembg.sh"
+    if [[ ! -f "$rembg_script" ]]; then
+        log_warn "No se encontró $rembg_script; omitiendo setup de rembg"
+        return 0
+    fi
+
+    chmod +x "$rembg_script" 2>/dev/null || true
+    if "$rembg_script" --check >/dev/null 2>&1; then
+        log_ok "Entorno rembg para Lockscreen ya está listo"
+        return 0
+    fi
+
+    if confirm "¿Configurar entorno virtual de rembg para el efecto de profundidad del Lockscreen (descarga rembg + onnxruntime)?"; then
+        if "$rembg_script"; then
+            log_ok "Entorno rembg para Lockscreen configurado correctamente"
+        else
+            log_warn "Falló setup_rembg.sh (podés reintentarlo luego con: $rembg_script)"
+        fi
+    else
+        log_info "Setup de rembg omitido por el usuario (podés ejecutarlo luego con: $rembg_script)"
+    fi
+}
+
 phase_post() {
     log_step "Fase 5: Post-instalación y servicios del sistema"
     if command -v xdg-user-dirs-update >/dev/null 2>&1; then
@@ -1512,13 +1925,15 @@ phase_post() {
         if confirm "¿Habilitar servicios systemd recomendados (NetworkManager, bluetooth, power-profiles-daemon)?"; then
             for svc in NetworkManager bluetooth power-profiles-daemon; do
                 if systemctl list-unit-files "${svc}.service" >/dev/null 2>&1; then
-                    sudo systemctl enable --now "${svc}.service" || log_warn "No se pudo habilitar ${svc}.service"
+                    _sudo systemctl enable --now "${svc}.service" || log_warn "No se pudo habilitar ${svc}.service"
                 fi
             done
         else
             log_info "Servicios systemd no modificados"
         fi
     fi
+
+    _setup_rembg_lockscreen
 }
 
 # ── Fase 6 (opcional): Archivos de sistema /raiz ──────────────────────────────
@@ -1532,7 +1947,7 @@ phase_raiz() {
         while IFS= read -r -d '' f; do
             local rel="${f#"$RAIZ_SRC/"}"
             [[ "$rel" == ".gitkeep" ]] && continue
-            sudo install -Dm644 "$f" "/$rel"
+            _sudo install -Dm644 "$f" "/$rel"
             log_ok "Instalado /$rel"
         done < <(find "$RAIZ_SRC" -type f -print0)
     fi
@@ -1549,6 +1964,12 @@ phase_verify() {
             log_warn "Binario faltante: $cmd"
         fi
     done
+
+    if command -v criperto-notes >/dev/null 2>&1; then
+        log_ok "Aplicación disponible: criperto-notes"
+    else
+        log_warn "Aplicación opcional faltante: criperto-notes"
+    fi
 
     local qs_dir="$XDG_CONFIG_HOME/quickshell/CripertoShell"
     if [[ -f "$qs_dir/shell.qml" ]]; then
@@ -1603,6 +2024,16 @@ phase_verify() {
     [[ "$FAIL_COUNT" -eq 0 ]]
 }
 
+_print_session_notice() {
+    printf "\n${C_YLW}╔════════════════════════════════════════════════════════════════════════════╗${C_RST}\n"
+    printf "${C_YLW}║  IMPORTANTE PARA INICIAR SESIÓN EN HYPRLAND                               ║${C_RST}\n"
+    printf "${C_YLW}╠════════════════════════════════════════════════════════════════════════════╣${C_RST}\n"
+    printf "${C_YLW}║${C_RST}  Iniciá sesión eligiendo:  ${C_GRN}Hyprland${C_RST}  (comando: hyprland)                  ${C_YLW}║${C_RST}\n"
+    printf "${C_YLW}║${C_RST}  ${C_RED}NO${C_RST} uses:                   ${C_RED}Hyprland (uwsm-managed)${C_RST} / ${C_RED}hyprland-uwsm${C_RST}       ${C_YLW}║${C_RST}\n"
+    printf "${C_YLW}║${C_RST}  (CripertoShell, dbus y servicios de usuario ya se gestionan directo.)    ${C_YLW}║${C_RST}\n"
+    printf "${C_YLW}╚════════════════════════════════════════════════════════════════════════════╝${C_RST}\n\n"
+}
+
 # ── Flujo principal ───────────────────────────────────────────────────────────
 main() {
     if [[ "$CHECK_ONLY" -eq 1 ]]; then
@@ -1618,7 +2049,10 @@ main() {
     phase_themes
     phase_post
     phase_raiz
-    phase_verify
+    local verify_rc=0
+    phase_verify || verify_rc=$?
+    _print_session_notice
+    return "$verify_rc"
 }
 
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
