@@ -1800,6 +1800,12 @@ phase_dotfiles() {
         fi
     fi
 
+    # Sembrar preset editable localizado de lockscreen si aún no hay presets de usuario
+    if [[ -f "$qs_dir/scripts/seed-lockscreen-presets.sh" ]]; then
+        chmod +x "$qs_dir/scripts/seed-lockscreen-presets.sh" 2>/dev/null || true
+        "$qs_dir/scripts/seed-lockscreen-presets.sh" "$qs_dir" "$XDG_CONFIG_HOME/cripertoshell" >/dev/null 2>&1 || true
+    fi
+
     _fix_symlinks
     log_ok "Dotfiles genéricos y symlinks dinámicos aplicados"
 }
@@ -2274,19 +2280,24 @@ _stage_skel_tree() {
         fi
     done
 
-    # 2) Copiar CripertoShell sin .git, target de Rust ni binarios locales pesados
+    # 2) Copiar CripertoShell sin .git, target de Rust ni presets privados de usuario
     if [[ -d "$qs_src" ]]; then
         mkdir -p "$skel_cfg/quickshell/CripertoShell"
         tar -C "$qs_src" \
             --exclude='.git' \
             --exclude='./tools/qs-helper/target' \
             --exclude='./bin/qs-helper' \
+            --exclude='./presets/lockscreens/*' \
             --exclude='__pycache__' \
             --exclude='*.pyc' \
             -cf - . | tar -C "$skel_cfg/quickshell/CripertoShell" --no-same-owner -xf -
         find "$skel_cfg/quickshell/CripertoShell/scripts" -maxdepth 3 -type f -name '*.sh' -exec chmod +x {} + 2>/dev/null || true
         [[ -f "$skel_cfg/quickshell/CripertoShell/scripts/qs-reload" ]] && chmod +x "$skel_cfg/quickshell/CripertoShell/scripts/qs-reload"
         [[ -f "$skel_cfg/quickshell/CripertoShell/scripts/qs-slurp" ]]  && chmod +x "$skel_cfg/quickshell/CripertoShell/scripts/qs-slurp"
+        if [[ -x "$skel_cfg/quickshell/CripertoShell/scripts/seed-lockscreen-presets.sh" ]]; then
+            "$skel_cfg/quickshell/CripertoShell/scripts/seed-lockscreen-presets.sh" \
+                "$skel_cfg/quickshell/CripertoShell" "$skel_cfg/cripertoshell" >/dev/null 2>&1 || true
+        fi
     fi
 
     # 3) Copiar Hyprland config sin .git
