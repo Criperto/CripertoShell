@@ -7,6 +7,8 @@
 # paru                 → AUR helper (gestor pacman + AUR unificado)
 # quickshell-git       → binario `qs` + módulos QML (Quickshell, .Io, .Wayland,
 #                        .Hyprland, .Widgets, .Services.*)  [AUR]
+#                        (fallback oficial: extra/quickshell si falla AUR;
+#                         setup.sh bloquea noctalia-qs con IgnorePkg)
 # hyprland             → compositor Wayland, `hyprctl`
 # hyprsunset           → filtro de luz azul en tiempo real para Hyprland
 # hypridle             → daemon de inactividad / bloqueo de Hyprland
@@ -21,6 +23,7 @@
 # python-pywal16-git   → generador de paletas de 16 colores y plantillas (wal) [AUR]
 # matugen              → generador Material You (backend por defecto de wallpaper.sh)
 # python-materialyoucolor → librería de color Material You para Python [AUR]
+# python-pillow        → librería PIL/Pillow (requerida por matugen.py y matugenlight.py)
 # imagemagick          → `magick` (procesamiento de imágenes y paletas)
 #
 # ── Audio / PipeWire ─────────────────────────────────────────────────────────
@@ -100,6 +103,7 @@ paru -S --needed \
     python-pywal16-git \
     matugen \
     python-materialyoucolor \
+    python-pillow \
     imagemagick \
     pipewire \
     pipewire-pulse \
