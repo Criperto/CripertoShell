@@ -2154,12 +2154,15 @@ fi
 # Generar paleta pywal + CSS GTK inicial si aún no existe
 default_wp="$qs_dir/assets/default-wallpaper.jpg"
 [[ -f "$default_wp" ]] || default_wp="$SYS_WALL_DEFAULT"
+generated_wal=0
 
 if [[ -f "$default_wp" ]]; then
     [[ -s "$XDG_CACHE_HOME/qs-wallpaper/current" ]] || printf '%s\n' "$default_wp" > "$XDG_CACHE_HOME/qs-wallpaper/current"
     [[ -s "$XDG_CACHE_HOME/qs-wallpaper/type" ]]    || printf 'image\n' > "$XDG_CACHE_HOME/qs-wallpaper/type"
-    if [[ ! -s "$XDG_CACHE_HOME/wal/colors.json" || ! -s "$XDG_CACHE_HOME/wal/pywal.kvconfig" || ! -s "$XDG_CACHE_HOME/wal/pywal.svg" ]] && command -v wal >/dev/null 2>&1; then
-        wal -i "$default_wp" -n -s -t -e -q --backend matugen >/dev/null 2>&1 || wal -i "$default_wp" -n -s -t -e -q --backend wal >/dev/null 2>&1 || true
+    if [[ ! -s "$XDG_CACHE_HOME/wal/colors.json" || ! -s "$XDG_CACHE_HOME/wal/pywal.kvconfig" || ! -s "$XDG_CACHE_HOME/wal/pywal.svg" || ! -s "$XDG_CACHE_HOME/wal/colors-hyprland.conf" ]] && command -v wal >/dev/null 2>&1; then
+        if wal -i "$default_wp" -n -s -t -e -q --backend matugen >/dev/null 2>&1 || wal -i "$default_wp" -n -s -t -e -q --backend wal >/dev/null 2>&1; then
+            generated_wal=1
+        fi
     fi
 fi
 
@@ -2178,6 +2181,10 @@ fi
 
 if command -v kvantummanager >/dev/null 2>&1; then
     kvantummanager --set pywal >/dev/null 2>&1 || true
+fi
+
+if [[ "$generated_wal" -eq 1 && -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] && command -v hyprctl >/dev/null 2>&1; then
+    hyprctl reload >/dev/null 2>&1 || true
 fi
 
 _write_marker
