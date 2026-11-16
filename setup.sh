@@ -2414,6 +2414,40 @@ _setup_rembg_lockscreen() {
     fi
 }
 
+_configure_systemd_services() {
+    if [[ "$SKIP_SERVICES" -eq 1 ]]; then
+        log_info "Configuración de servicios systemd omitida (--skip-services)"
+        return 0
+    fi
+    if ! command -v systemctl >/dev/null 2>&1; then
+        log_warn "systemctl no disponible; omitiendo configuración de servicios"
+        return 0
+    fi
+
+    local svc
+    for svc in NetworkManager bluetooth power-profiles-daemon; do
+        if ! systemctl cat "${svc}.service" >/dev/null 2>&1; then
+            log_warn "Servicio no instalado, omitiendo: ${svc}.service"
+            continue
+        fi
+
+        if systemctl is-enabled --quiet "${svc}.service" 2>/dev/null \
+            && systemctl is-active --quiet "${svc}.service" 2>/dev/null; then
+            log_ok "Servicio ya habilitado y activo (autoskip): ${svc}.service"
+            continue
+        fi
+
+        log_info "Habilitando e iniciando servicio systemd: ${svc}.service..."
+        local -a ctl_args=(enable)
+        [[ -d /run/systemd/system ]] && ctl_args+=(--now)
+        if _sudo systemctl "${ctl_args[@]}" "${svc}.service"; then
+            log_ok "Servicio habilitado: ${svc}.service"
+        else
+            log_warn "No se pudo habilitar ${svc}.service"
+        fi
+    done
+}
+
 phase_post() {
     log_step "Fase 5: Post-instalación y servicios del sistema"
     if command -v xdg-user-dirs-update >/dev/null 2>&1; then
@@ -2425,17 +2459,7 @@ phase_post() {
         log_ok "Caché de fuentes reconstruido"
     fi
 
-    if [[ "$SKIP_SERVICES" -eq 0 ]] && command -v systemctl >/dev/null 2>&1; then
-        if confirm "¿Habilitar servicios systemd recomendados (NetworkManager, bluetooth, power-profiles-daemon)?"; then
-            for svc in NetworkManager bluetooth power-profiles-daemon; do
-                if systemctl list-unit-files "${svc}.service" >/dev/null 2>&1; then
-                    _sudo systemctl enable --now "${svc}.service" || log_warn "No se pudo habilitar ${svc}.service"
-                fi
-            done
-        else
-            log_info "Servicios systemd no modificados"
-        fi
-    fi
+    _configure_systemd_services
 
     _setup_rembg_lockscreen
 }
