@@ -27,6 +27,7 @@ SKIP_CLONE="${SKIP_CLONE:-0}"
 SKIP_SERVICES="${SKIP_SERVICES:-0}"
 WITH_RAIZ="${WITH_RAIZ:-0}"
 NO_WALLPAPER="${NO_WALLPAPER:-0}"
+DEFAULT_WALLPAPER_ONLY="${DEFAULT_WALLPAPER_ONLY:-0}"
 QS_PKG_MODE="${QS_PKG_MODE:-}"
 SKIP_REMBG="${SKIP_REMBG:-0}"
 NO_SYSTEM_WIDE="${NO_SYSTEM_WIDE:-0}"
@@ -79,6 +80,7 @@ Opciones:
       --skip-rembg    Omite la configuración interactiva de rembg para el Lockscreen
       --no-system-wide Omite instalación global (/usr/local/bin, /etc/skel y otros usuarios)
       --with-raiz     Instala hooks/archivos de sistema (pacman hook + matugen.py vía elevación)
+      --default-wallpaper Ignora wallpaper previo del DE y usa el default de CripertoOS
       --no-wallpaper  Omite generación inicial de paleta pywal / wallpaper cache
   -h, --help          Muestra esta ayuda
 
@@ -103,6 +105,7 @@ _parse_args() {
             --skip-rembg)       SKIP_REMBG=1; shift ;;
             --no-system-wide)   NO_SYSTEM_WIDE=1; shift ;;
             --with-raiz)        WITH_RAIZ=1; shift ;;
+            --default-wallpaper) DEFAULT_WALLPAPER_ONLY=1; shift ;;
             --no-wallpaper)     NO_WALLPAPER=1; shift ;;
             -h|--help)      usage; exit 0 ;;
             *) echo "Opción desconocida: $1" >&2; usage; exit 1 ;;
@@ -1811,6 +1814,463 @@ phase_dotfiles() {
 }
 
 # ── Fase 4: Temas GTK/Qt, permisos y paleta pywal inicial ─────────────────────
+_wp_url_decode() {
+    local raw="$1"
+    local target_home="${2:-$HOME}"
+    raw="${raw%$'\r'}"
+    raw="${raw#"${raw%%[![:space:]]*}"}"
+    raw="${raw%"${raw##*[![:space:]]}"}"
+    if [[ ( "$raw" == \"*\" && "$raw" == *\" ) || ( "$raw" == \'*\' && "$raw" == *\' ) ]]; then
+        raw="${raw:1:${#raw}-2}"
+    fi
+    raw="${raw#file://}"
+    [[ -n "$raw" ]] || return 0
+    if [[ "$raw" == "~/"* ]]; then
+        raw="$target_home/${raw#~/}"
+    fi
+    if [[ "$raw" == *%* ]]; then
+        local esc="${raw//\\/\\\\}"
+        esc="${esc//%/\\x}"
+        printf '%b\n' "$esc" 2>/dev/null || printf '%s\n' "$raw"
+    else
+        printf '%s\n' "$raw"
+    fi
+}
+
+_wp_read_file() {
+    local target_home="$1"
+    local path="$2"
+    if [[ -r "$path" ]]; then
+        cat "$path" 2>/dev/null || true
+    elif [[ "$EUID" -eq 0 || -n "${PRIV_MODE:-}" ]]; then
+        _sys_exec "$target_home" cat "$path" 2>/dev/null || true
+    fi
+}
+
+_wp_test_flag() {
+    local target_home="$1"
+    local flag="$2"
+    local path="$3"
+    if test "$flag" "$path" 2>/dev/null; then
+        return 0
+    elif [[ "$EUID" -eq 0 || -n "${PRIV_MODE:-}" ]] && [[ ! -r "$(dirname "$path")" ]]; then
+        _sys_exec "$target_home" test "$flag" "$path" 2>/dev/null
+        return $?
+    fi
+    return 1
+}
+
+_wp_is_valid_raster_ext() {
+    local lc="${1,,}"
+    case "$lc" in
+        *.jpg|*.jpeg|*.png|*.webp|*.bmp) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+_wp_is_valid_raster() {
+    local target_home="$1"
+    local path="$2"
+    _wp_is_valid_raster_ext "$path" || return 1
+    _wp_test_flag "$target_home" -s "$path"
+}
+
+_wp_pick_best_image_in_dir() {
+    local target_home="$1"
+    local dir="$2"
+    _wp_test_flag "$target_home" -d "$dir" || return 1
+
+    local candidates=""
+    if [[ -r "$dir" ]]; then
+        candidates="$(find "$dir" -maxdepth 1 -type f 2>/dev/null || true)"
+    elif [[ "$EUID" -eq 0 || -n "${PRIV_MODE:-}" ]]; then
+        candidates="$(_sys_exec "$target_home" find "$dir" -maxdepth 1 -type f 2>/dev/null || true)"
+    fi
+    [[ -n "$candidates" ]] || return 1
+
+    local best_path=""
+    local best_score=-1
+    local f base area w h
+    while IFS= read -r f; do
+        [[ -n "$f" ]] || continue
+        _wp_is_valid_raster "$target_home" "$f" || continue
+        base="$(basename "$f")"
+        area=0
+        if [[ "$base" =~ ([0-9]{3,5})x([0-9]{3,5}) ]]; then
+            w="${BASH_REMATCH[1]}"
+            h="${BASH_REMATCH[2]}"
+            area=$(( 10#$w * 10#$h ))
+        fi
+        if (( area > best_score )); then
+            best_score="$area"
+            best_path="$f"
+        fi
+    done <<< "$candidates"
+
+    [[ -n "$best_path" ]] || return 1
+    printf '%s\n' "$best_path"
+}
+
+_wp_resolve_candidate() {
+    local raw="$1"
+    local target_home="${2:-$HOME}"
+    local prefer_dark="${3:-0}"
+    local decoded
+    decoded="$(_wp_url_decode "$raw" "$target_home")"
+    [[ -n "$decoded" ]] || return 1
+
+    if _wp_is_valid_raster "$target_home" "$decoded"; then
+        printf '%s\n' "$decoded"
+        return 0
+    fi
+
+    # GNOME / XFCE XML dinámico o slideshow
+    if [[ "${decoded,,}" == *.xml ]] && _wp_test_flag "$target_home" -s "$decoded"; then
+        local xml_content inner
+        xml_content="$(_wp_read_file "$target_home" "$decoded")"
+        while IFS= read -r inner; do
+            [[ -n "$inner" ]] || continue
+            inner="$(_wp_url_decode "$inner" "$target_home")"
+            if _wp_is_valid_raster "$target_home" "$inner"; then
+                printf '%s\n' "$inner"
+                return 0
+            fi
+        done < <(grep -oE '<file>[^<]+</file>' <<<"$xml_content" 2>/dev/null | sed -E 's|</?file>||g' || true)
+        return 1
+    fi
+
+    # KDE KPackage o carpeta de imágenes
+    if _wp_test_flag "$target_home" -d "$decoded"; then
+        local -a subdirs=()
+        if [[ "$prefer_dark" -eq 1 ]]; then
+            subdirs+=("$decoded/contents/images_dark")
+        fi
+        subdirs+=("$decoded/contents/images" "$decoded/images" "$decoded")
+        local sub resolved
+        for sub in "${subdirs[@]}"; do
+            resolved="$(_wp_pick_best_image_in_dir "$target_home" "$sub" || true)"
+            if [[ -n "$resolved" ]]; then
+                printf '%s\n' "$resolved"
+                return 0
+            fi
+        done
+    fi
+
+    return 1
+}
+
+_wp_kde_is_dark() {
+    local target_home="$1"
+    local kdeglobals
+    kdeglobals="$(_wp_read_file "$target_home" "$target_home/.config/kdeglobals")"
+    if grep -qiE '^(ColorScheme|LookAndFeelPackage)=.*dark' <<<"$kdeglobals"; then
+        return 0
+    fi
+    return 1
+}
+
+_wp_detect_kde() {
+    local target_home="$1"
+    local applets="$target_home/.config/plasma-org.kde.plasma.desktop-appletsrc"
+    local kdeglobals="$target_home/.config/kdeglobals"
+    local has_kde=0
+    _wp_test_flag "$target_home" -s "$applets" && has_kde=1
+    _wp_test_flag "$target_home" -s "$kdeglobals" && has_kde=1
+    [[ "$has_kde" -eq 1 ]] || return 1
+
+    local prefer_dark=0
+    _wp_kde_is_dark "$target_home" && prefer_dark=1
+
+    local content=""
+    content="$(_wp_read_file "$target_home" "$applets")"
+
+    # 1) Imagen explícita en org.kde.image (priorizando [Containments][...][Wallpaper][org.kde.image][General])
+    local in_img_sec=0 line val resolved
+    while IFS= read -r line; do
+        if [[ "$line" =~ ^\[.*\]$ ]]; then
+            if [[ "$line" == *"[Wallpaper][org.kde.image][General]"* ]]; then
+                in_img_sec=1
+            else
+                in_img_sec=0
+            fi
+            continue
+        fi
+        if [[ "$in_img_sec" -eq 1 && "$line" == Image=* ]]; then
+            val="${line#Image=}"
+            resolved="$(_wp_resolve_candidate "$val" "$target_home" "$prefer_dark" || true)"
+            if [[ -n "$resolved" ]]; then
+                printf '%s\n' "$resolved"
+                return 0
+            fi
+        fi
+    done <<< "$content"
+
+    # 2) Fallback: cualquier Image= o SlidePaths= en el appletsrc (ej. org.kde.slideshow)
+    while IFS= read -r val; do
+        [[ -n "$val" ]] || continue
+        resolved="$(_wp_resolve_candidate "$val" "$target_home" "$prefer_dark" || true)"
+        if [[ -n "$resolved" ]]; then
+            printf '%s\n' "$resolved"
+            return 0
+        fi
+    done < <(grep -E '^(Image|SlidePaths)=' <<<"$content" | sed -E 's/^[^=]+=//' | tr ',' '\n' || true)
+
+    # 3) Tema global KDE (cuando el usuario usa el wallpaper default sin Image= guardado aún)
+    local kg_content lnf_pkg="" defaults_file=""
+    kg_content="$(_wp_read_file "$target_home" "$kdeglobals")"
+    lnf_pkg="$(grep -m1 '^LookAndFeelPackage=' <<<"$kg_content" | cut -d= -f2- | tr -d '\r' || true)"
+    [[ -n "$lnf_pkg" ]] || lnf_pkg="org.kde.breeze.desktop"
+
+    for defaults_file in \
+        "$target_home/.local/share/plasma/look-and-feel/$lnf_pkg/contents/defaults" \
+        "/usr/share/plasma/look-and-feel/$lnf_pkg/contents/defaults"
+    do
+        if _wp_test_flag "$target_home" -s "$defaults_file"; then
+            local def_content wp_theme
+            def_content="$(_wp_read_file "$target_home" "$defaults_file")"
+            wp_theme="$(grep -E '^(defaultWallpaperTheme|Image)=' <<<"$def_content" | head -n1 | cut -d= -f2- | tr -d '\r' || true)"
+            if [[ -n "$wp_theme" ]]; then
+                for base_dir in "$wp_theme" "$target_home/.local/share/wallpapers/$wp_theme" "/usr/share/wallpapers/$wp_theme"; do
+                    resolved="$(_wp_resolve_candidate "$base_dir" "$target_home" "$prefer_dark" || true)"
+                    if [[ -n "$resolved" ]]; then
+                        printf '%s\n' "$resolved"
+                        return 0
+                    fi
+                done
+            fi
+        fi
+    done
+
+    if _wp_test_flag "$target_home" -s "$applets"; then
+        resolved="$(_wp_resolve_candidate "/usr/share/wallpapers/Next" "$target_home" "$prefer_dark" || true)"
+        if [[ -n "$resolved" ]]; then
+            printf '%s\n' "$resolved"
+            return 0
+        fi
+    fi
+
+    return 1
+}
+
+_wp_read_gsetting() {
+    local schema="$1"
+    local key="$2"
+    local target_home="$3"
+    local target_user="$4"
+    local use_active_env="$5"
+
+    command -v gsettings >/dev/null 2>&1 || return 1
+    if [[ "$use_active_env" -eq 1 && "$target_user" == "$(id -un)" ]]; then
+        gsettings get "$schema" "$key" 2>/dev/null || return 1
+    elif [[ "$EUID" -eq 0 || -n "${PRIV_MODE:-}" ]]; then
+        _sys_exec "$target_home" runuser -u "$target_user" -- env \
+            HOME="$target_home" \
+            XDG_CONFIG_HOME="$target_home/.config" \
+            gsettings get "$schema" "$key" 2>/dev/null || return 1
+    else
+        HOME="$target_home" XDG_CONFIG_HOME="$target_home/.config" \
+            gsettings get "$schema" "$key" 2>/dev/null || return 1
+    fi
+}
+
+_wp_detect_gnome() {
+    local target_home="$1"
+    local target_user="$2"
+    local use_active_env="$3"
+    _wp_test_flag "$target_home" -s "$target_home/.config/dconf/user" || [[ "$use_active_env" -eq 1 ]] || return 1
+
+    local scheme uri_dark uri_light resolved=""
+    scheme="$(_wp_read_gsetting org.gnome.desktop.interface color-scheme "$target_home" "$target_user" "$use_active_env" || true)"
+    uri_dark="$(_wp_read_gsetting org.gnome.desktop.background picture-uri-dark "$target_home" "$target_user" "$use_active_env" || true)"
+    uri_light="$(_wp_read_gsetting org.gnome.desktop.background picture-uri "$target_home" "$target_user" "$use_active_env" || true)"
+
+    local -a order=()
+    if [[ "$scheme" == *"prefer-dark"* ]]; then
+        order=("$uri_dark" "$uri_light")
+    else
+        order=("$uri_light" "$uri_dark")
+    fi
+
+    local cand
+    for cand in "${order[@]}"; do
+        [[ -n "$cand" && "$cand" != "''" && "$cand" != "none" && "$cand" != "'none'" ]] || continue
+        resolved="$(_wp_resolve_candidate "$cand" "$target_home" 0 || true)"
+        if [[ -n "$resolved" ]]; then
+            printf '%s\n' "$resolved"
+            return 0
+        fi
+    done
+    return 1
+}
+
+_wp_detect_cinnamon() {
+    local target_home="$1"
+    local target_user="$2"
+    local use_active_env="$3"
+    _wp_test_flag "$target_home" -s "$target_home/.config/dconf/user" || [[ "$use_active_env" -eq 1 ]] || return 1
+
+    local uri resolved
+    uri="$(_wp_read_gsetting org.cinnamon.desktop.background picture-uri "$target_home" "$target_user" "$use_active_env" || true)"
+    [[ -n "$uri" && "$uri" != "''" ]] || return 1
+    resolved="$(_wp_resolve_candidate "$uri" "$target_home" 0 || true)"
+    [[ -n "$resolved" ]] || return 1
+    printf '%s\n' "$resolved"
+}
+
+_wp_detect_mate() {
+    local target_home="$1"
+    local target_user="$2"
+    local use_active_env="$3"
+    _wp_test_flag "$target_home" -s "$target_home/.config/dconf/user" || [[ "$use_active_env" -eq 1 ]] || return 1
+
+    local uri resolved
+    uri="$(_wp_read_gsetting org.mate.background picture-filename "$target_home" "$target_user" "$use_active_env" || true)"
+    [[ -n "$uri" && "$uri" != "''" ]] || return 1
+    resolved="$(_wp_resolve_candidate "$uri" "$target_home" 0 || true)"
+    [[ -n "$resolved" ]] || return 1
+    printf '%s\n' "$resolved"
+}
+
+_wp_detect_cosmic() {
+    local target_home="$1"
+    local cosmic_dir="$target_home/.config/cosmic/com.system76.CosmicBackground/v1"
+    _wp_test_flag "$target_home" -d "$cosmic_dir" || return 1
+
+    local -a files=("$cosmic_dir/all")
+    local f
+    if [[ -r "$cosmic_dir" ]]; then
+        while IFS= read -r f; do
+            [[ "$(basename "$f")" == "all" || "$(basename "$f")" == "same-on-all" || "$(basename "$f")" == "backgrounds" ]] && continue
+            files+=("$f")
+        done < <(find "$cosmic_dir" -maxdepth 1 -type f 2>/dev/null || true)
+    elif [[ "$EUID" -eq 0 || -n "${PRIV_MODE:-}" ]]; then
+        while IFS= read -r f; do
+            [[ "$(basename "$f")" == "all" || "$(basename "$f")" == "same-on-all" || "$(basename "$f")" == "backgrounds" ]] && continue
+            files+=("$f")
+        done < <(_sys_exec "$target_home" find "$cosmic_dir" -maxdepth 1 -type f 2>/dev/null || true)
+    fi
+
+    local cfg content p resolved
+    for cfg in "${files[@]}"; do
+        _wp_test_flag "$target_home" -s "$cfg" || continue
+        content="$(_wp_read_file "$target_home" "$cfg")"
+        p="$(sed -nE 's/.*source:[[:space:]]*Path\("([^"]+)"\).*/\1/p' <<<"$content" | head -n1 || true)"
+        [[ -n "$p" ]] || continue
+        resolved="$(_wp_resolve_candidate "$p" "$target_home" 0 || true)"
+        if [[ -n "$resolved" ]]; then
+            printf '%s\n' "$resolved"
+            return 0
+        fi
+    done
+    return 1
+}
+
+_wp_detect_xfce() {
+    local target_home="$1"
+    local use_active_env="$2"
+    local resolved="" val=""
+
+    if [[ "$use_active_env" -eq 1 ]] && command -v xfconf-query >/dev/null 2>&1; then
+        while IFS= read -r val; do
+            [[ -n "$val" ]] || continue
+            resolved="$(_wp_resolve_candidate "$val" "$target_home" 0 || true)"
+            if [[ -n "$resolved" ]]; then
+                printf '%s\n' "$resolved"
+                return 0
+            fi
+        done < <(xfconf-query -c xfce4-desktop -l -v 2>/dev/null | awk '$1 ~ /\/last-image$/ { $1=""; sub(/^[[:space:]]+/, ""); print }' || true)
+    fi
+
+    local xml="$target_home/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml"
+    if _wp_test_flag "$target_home" -s "$xml"; then
+        local content
+        content="$(_wp_read_file "$target_home" "$xml")"
+        while IFS= read -r val; do
+            [[ -n "$val" ]] || continue
+            resolved="$(_wp_resolve_candidate "$val" "$target_home" 0 || true)"
+            if [[ -n "$resolved" ]]; then
+                printf '%s\n' "$resolved"
+                return 0
+            fi
+        done < <(grep -oE '<property[^>]*name="last-image"[^>]*value="[^"]+"' <<<"$content" 2>/dev/null | sed -E 's/.*value="([^"]+)".*/\1/' || true)
+    fi
+
+    return 1
+}
+
+_wp_detect_lxqt() {
+    local target_home="$1"
+    local pcman_dir="$target_home/.config/pcmanfm-qt"
+    _wp_test_flag "$target_home" -d "$pcman_dir" || return 1
+
+    local -a cfgs=("$pcman_dir/lxqt/settings.conf" "$pcman_dir/default/settings.conf")
+    local cfg content val resolved
+    for cfg in "${cfgs[@]}"; do
+        _wp_test_flag "$target_home" -s "$cfg" || continue
+        content="$(_wp_read_file "$target_home" "$cfg")"
+        val="$(grep -m1 '^Wallpaper=' <<<"$content" | cut -d= -f2- || true)"
+        [[ -n "$val" ]] || continue
+        resolved="$(_wp_resolve_candidate "$val" "$target_home" 0 || true)"
+        if [[ -n "$resolved" ]]; then
+            printf '%s\n' "$resolved"
+            return 0
+        fi
+    done
+    return 1
+}
+
+_detect_de_wallpaper() {
+    local target_home="${1:-$HOME}"
+    local target_user="${2:-$(id -un)}"
+    local use_active_env="${3:-0}"
+
+    if [[ "$DEFAULT_WALLPAPER_ONLY" -eq 1 ]]; then
+        return 1
+    fi
+
+    local -a order=(kde cosmic gnome cinnamon xfce mate lxqt)
+    if [[ "$use_active_env" -eq 1 ]]; then
+        local de_hint="${XDG_CURRENT_DESKTOP:-}:${DESKTOP_SESSION:-}"
+        local first=""
+        case "${de_hint,,}" in
+            *kde*|*plasma*)         first="kde" ;;
+            *cosmic*)               first="cosmic" ;;
+            *cinnamon*|*x-cinnamon*) first="cinnamon" ;;
+            *gnome*|*budgie*|*ubuntu*) first="gnome" ;;
+            *xfce*)                 first="xfce" ;;
+            *mate*)                 first="mate" ;;
+            *lxqt*)                 first="lxqt" ;;
+        esac
+        if [[ -n "$first" ]]; then
+            local -a reordered=("$first")
+            local d
+            for d in "${order[@]}"; do
+                [[ "$d" == "$first" ]] || reordered+=("$d")
+            done
+            order=("${reordered[@]}")
+        fi
+    fi
+
+    local d wp=""
+    for d in "${order[@]}"; do
+        case "$d" in
+            kde)      wp="$(_wp_detect_kde "$target_home" || true)" ;;
+            cosmic)   wp="$(_wp_detect_cosmic "$target_home" || true)" ;;
+            gnome)    wp="$(_wp_detect_gnome "$target_home" "$target_user" "$use_active_env" || true)" ;;
+            cinnamon) wp="$(_wp_detect_cinnamon "$target_home" "$target_user" "$use_active_env" || true)" ;;
+            xfce)     wp="$(_wp_detect_xfce "$target_home" "$use_active_env" || true)" ;;
+            mate)     wp="$(_wp_detect_mate "$target_home" "$target_user" "$use_active_env" || true)" ;;
+            lxqt)     wp="$(_wp_detect_lxqt "$target_home" || true)" ;;
+        esac
+        if [[ -n "$wp" ]]; then
+            printf '%s\n' "$wp"
+            return 0
+        fi
+    done
+
+    return 1
+}
+
 simulate_background_cache() {
     if [[ "$NO_WALLPAPER" -eq 1 ]]; then
         log_info "Semilla inicial de wallpaper/paleta omitida (--no-wallpaper)"
@@ -1824,17 +2284,44 @@ simulate_background_cache() {
 
     mkdir -p "$wp_cache/thumbs" "$XDG_CACHE_HOME/wal"
 
-    if [[ -f "$default_wp" ]]; then
-        [[ -s "$wp_cache/current" ]] || echo "$default_wp" > "$wp_cache/current"
-        [[ -s "$wp_cache/type" ]]    || echo "image" > "$wp_cache/type"
+    local chosen_wp=""
+    if [[ -s "$wp_cache/current" ]]; then
+        local existing_wp
+        existing_wp="$(head -n1 "$wp_cache/current" | tr -d '\r')"
+        [[ -f "$existing_wp" ]] && chosen_wp="$existing_wp"
+    fi
 
-        if [[ ! -s "$XDG_CACHE_HOME/wal/colors.json" || ! -s "$XDG_CACHE_HOME/wal/pywal.kvconfig" || ! -s "$XDG_CACHE_HOME/wal/pywal.svg" ]] && command -v wal >/dev/null 2>&1; then
-            log_info "Generando paleta pywal inicial desde $(basename "$default_wp")..."
-            if wal -i "$default_wp" -n -s -t -e -q --backend matugen >/dev/null 2>&1; then
+    if [[ -z "$chosen_wp" ]]; then
+        local detected_wp=""
+        detected_wp="$(_detect_de_wallpaper "$HOME" "$(id -un)" 1 || true)"
+        if [[ -n "$detected_wp" && -f "$detected_wp" ]]; then
+            chosen_wp="$detected_wp"
+            log_ok "Wallpaper heredado del entorno gráfico actual: $chosen_wp"
+        elif [[ -f "$default_wp" ]]; then
+            chosen_wp="$default_wp"
+            log_info "Sin wallpaper de DE compatible detectado; usando fallback: $chosen_wp"
+        fi
+    fi
+
+    if [[ -n "$chosen_wp" && -f "$chosen_wp" ]]; then
+        [[ -s "$wp_cache/current" ]] || printf '%s\n' "$chosen_wp" > "$wp_cache/current"
+        [[ -s "$wp_cache/type" ]]    || printf 'image\n' > "$wp_cache/type"
+
+        if [[ -f "$XDG_CONFIG_HOME/hypr/monitors.lua" ]]; then
+            local mon_out
+            while IFS= read -r mon_out; do
+                [[ -n "$mon_out" ]] || continue
+                [[ -s "$wp_cache/current_$mon_out" ]] || printf '%s\n' "$chosen_wp" > "$wp_cache/current_$mon_out"
+            done < <(sed -nE 's/^[[:space:]]*output[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "$XDG_CONFIG_HOME/hypr/monitors.lua" || true)
+        fi
+
+        if [[ ! -s "$XDG_CACHE_HOME/wal/colors.json" || ! -s "$XDG_CACHE_HOME/wal/pywal.kvconfig" || ! -s "$XDG_CACHE_HOME/wal/pywal.svg" || ! -s "$XDG_CACHE_HOME/wal/colors-hyprland.conf" ]] && command -v wal >/dev/null 2>&1; then
+            log_info "Generando paleta pywal inicial desde $(basename "$chosen_wp")..."
+            if wal -i "$chosen_wp" -n -s -t -e -q --backend matugen >/dev/null 2>&1; then
                 log_ok "Paleta pywal generada con --backend matugen"
             else
                 log_warn "wal --backend matugen falló; intentando fallback --backend wal"
-                wal -i "$default_wp" -n -s -t -e -q --backend wal >/dev/null 2>&1 || true
+                wal -i "$chosen_wp" -n -s -t -e -q --backend wal >/dev/null 2>&1 || true
             fi
         fi
     fi
@@ -2158,15 +2645,28 @@ if [[ -f "$qs_dir/scripts/theme/qt/criperto-overrides.qss" ]]; then
 fi
 
 # Generar paleta pywal + CSS GTK inicial si aún no existe
+# (Solo usa CRIPERTO_INIT_WP cuando setup.sh migra un usuario existente con DE compatible;
+#  usuarios nuevos creados después usan siempre el fallback default-wallpaper.jpg)
 default_wp="$qs_dir/assets/default-wallpaper.jpg"
 [[ -f "$default_wp" ]] || default_wp="$SYS_WALL_DEFAULT"
+
+init_wp=""
+if [[ -s "$XDG_CACHE_HOME/qs-wallpaper/current" ]]; then
+    existing_wp="$(head -n1 "$XDG_CACHE_HOME/qs-wallpaper/current" | tr -d '\r')"
+    [[ -f "$existing_wp" ]] && init_wp="$existing_wp"
+fi
+if [[ -z "$init_wp" && -n "${CRIPERTO_INIT_WP:-}" && -f "${CRIPERTO_INIT_WP}" ]]; then
+    init_wp="$CRIPERTO_INIT_WP"
+fi
+[[ -n "$init_wp" ]] || init_wp="$default_wp"
+
 generated_wal=0
 
-if [[ -f "$default_wp" ]]; then
-    [[ -s "$XDG_CACHE_HOME/qs-wallpaper/current" ]] || printf '%s\n' "$default_wp" > "$XDG_CACHE_HOME/qs-wallpaper/current"
+if [[ -f "$init_wp" ]]; then
+    [[ -s "$XDG_CACHE_HOME/qs-wallpaper/current" ]] || printf '%s\n' "$init_wp" > "$XDG_CACHE_HOME/qs-wallpaper/current"
     [[ -s "$XDG_CACHE_HOME/qs-wallpaper/type" ]]    || printf 'image\n' > "$XDG_CACHE_HOME/qs-wallpaper/type"
     if [[ ! -s "$XDG_CACHE_HOME/wal/colors.json" || ! -s "$XDG_CACHE_HOME/wal/pywal.kvconfig" || ! -s "$XDG_CACHE_HOME/wal/pywal.svg" || ! -s "$XDG_CACHE_HOME/wal/colors-hyprland.conf" ]] && command -v wal >/dev/null 2>&1; then
-        if wal -i "$default_wp" -n -s -t -e -q --backend matugen >/dev/null 2>&1 || wal -i "$default_wp" -n -s -t -e -q --backend wal >/dev/null 2>&1; then
+        if wal -i "$init_wp" -n -s -t -e -q --backend matugen >/dev/null 2>&1 || wal -i "$init_wp" -n -s -t -e -q --backend wal >/dev/null 2>&1; then
             generated_wal=1
         fi
     fi
@@ -2464,6 +2964,10 @@ _deploy_to_existing_users() {
             fi
         done
 
+        local u_wp=""
+        u_wp="$(_detect_de_wallpaper "$u_home" "$u_name" 0 || true)"
+        [[ -n "$u_wp" ]] && log_info "Wallpaper heredado para '$u_name': $u_wp"
+
         if [[ "${SKIP_PRIV_RUNUSER:-0}" -ne 1 ]] && [[ "$EUID" -eq 0 || -n "$PRIV_MODE" ]]; then
             _sys_exec "$u_home" runuser -u "$u_name" -- env \
                 HOME="$u_home" \
@@ -2474,6 +2978,7 @@ _deploy_to_existing_users() {
                 CRIPERTO_SKEL_DIR="$SKEL_DIR" \
                 CRIPERTO_SYS_BIN="$SYS_LOCAL_BIN" \
                 CRIPERTO_SYS_WALL="$SYS_WALL_DIR/default-wallpaper.jpg" \
+                CRIPERTO_INIT_WP="$u_wp" \
                 "$SYS_LOCAL_BIN/criperto-user-init" --force >/dev/null 2>&1 || true
         else
             HOME="$u_home" \
@@ -2484,6 +2989,7 @@ _deploy_to_existing_users() {
             CRIPERTO_SKEL_DIR="$SKEL_DIR" \
             CRIPERTO_SYS_BIN="$SYS_LOCAL_BIN" \
             CRIPERTO_SYS_WALL="$SYS_WALL_DIR/default-wallpaper.jpg" \
+            CRIPERTO_INIT_WP="$u_wp" \
             "$SYS_LOCAL_BIN/criperto-user-init" --force >/dev/null 2>&1 || true
         fi
 
