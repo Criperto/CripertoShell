@@ -581,16 +581,6 @@ _verify_critical_packages() {
     else
         log_fail "Falta paquete crítico: python-pillow"
     fi
-
-    if ! command -v matugen >/dev/null 2>&1 && ! pacman -Qq matugen >/dev/null 2>&1; then
-        log_warn "matugen faltante tras batch; reintentando..."
-        _paru_exec -S --needed --noconfirm --skipreview --noprovides matugen || _sudo pacman -S --needed --noconfirm matugen || true
-    fi
-    if command -v matugen >/dev/null 2>&1 || pacman -Qq matugen >/dev/null 2>&1; then
-        log_ok "Crítico disponible: matugen"
-    else
-        log_fail "Falta paquete/binario crítico: matugen"
-    fi
 }
 
 phase_pkgs() {

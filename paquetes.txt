@@ -23,7 +23,6 @@
 # xsettingsd           → sincronización de tema GTK (CripertoGTK) en Wayland/XWayland
 # whitesur-icon-theme  → tema de iconos WhiteSur-dark para CripertoGTK [AUR]
 # python-pywal16-git   → generador de paletas de 16 colores y plantillas (wal) [AUR]
-# matugen              → generador Material You (backend por defecto de wallpaper.sh)
 # python-materialyoucolor → librería de color Material You para Python [AUR]
 # python-pillow        → librería PIL/Pillow (requerida por matugen.py y matugenlight.py)
 # imagemagick          → `magick` (procesamiento de imágenes y paletas)
@@ -55,12 +54,10 @@
 # ── Notificaciones / Energía / IPC / Utilidades ──────────────────────────────
 # libnotify            → `notify-send`
 # glib2                → `gsettings` (lectura/escritura de temas y esquemas)
-# socat                → IPC sockets para Hyprland
 # jq                   → procesador JSON para scripts
 # inotify-tools        → `inotifywait` (watcher de DND, locks y archivos)
 # power-profiles-daemon → gestión de perfiles de energía (`powerprofilesctl`)
 # upower               → monitor de estado de batería y energía
-# cpupower             → `cpupower frequency-set` (control auxiliar de CPU)
 #
 # ── Multimedia / Terminal / Visores ──────────────────────────────────────────
 # kitty                → terminal por defecto
@@ -69,14 +66,11 @@
 # nautilus             → explorador de archivos GTK
 # swayimg              → visor de imágenes ligero para Wayland
 # ffmpeg               → thumbnails y procesamiento de video para wallpapers
-# pastel               → manipulación de colores CLI para scripts
 # libqalculate         → `qalc` (calculadora CLI embebida)
-# gnome-calculator     → calculadora GTK
 #
 # ── Compilación / Scripts ────────────────────────────────────────────────────
 # rust                 → compilador cargo para binario nativo qs-helper
 # python               → intérprete de Python 3 (requerido por pywal)
-# nwg-displays         → gestor gráfico de monitores Hyprland
 #
 # ── Tipografía (Google Sans + Nerd Symbols) ──────────────────────────────────
 # ttf-google-sans         [AUR] → Google Sans & Google Sans Display
@@ -100,7 +94,6 @@ paru -S --needed \
     qt6ct \
     xsettingsd \
     python-pywal16-git \
-    matugen \
     python-materialyoucolor \
     python-pillow \
     imagemagick \
@@ -124,24 +117,19 @@ paru -S --needed \
     polkit-kde-agent \
     libnotify \
     glib2 \
-    socat \
     jq \
     inotify-tools \
     power-profiles-daemon \
     upower \
-    cpupower \
     kitty \
     fastfetch \
     bottom \
     nautilus \
     swayimg \
     ffmpeg \
-    pastel \
     libqalculate \
-    gnome-calculator \
     rust \
     python \
-    nwg-displays \
     whitesur-icon-theme \
     ttf-google-sans-code-vf \
     ttf-nerd-fonts-symbols \
