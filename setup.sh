@@ -32,7 +32,11 @@ QS_PKG_MODE="${QS_PKG_MODE:-}"
 SKIP_REMBG="${SKIP_REMBG:-0}"
 NO_SYSTEM_WIDE="${NO_SYSTEM_WIDE:-0}"
 NO_HYPR_EXIT="${NO_HYPR_EXIT:-0}"
+WITH_GTK4_LIVE_CSS="${WITH_GTK4_LIVE_CSS:-0}"
 PARU_AUR_URL="${PARU_AUR_URL:-https://aur.archlinux.org/paru.git}"
+GTK4_LIVE_CSS_URL="https://github.com/saneaspect/gtk4-live-css"
+GTK4_LIVE_CSS_README_RAW="https://raw.githubusercontent.com/saneaspect/gtk4-live-css/main/README.md"
+GTK4_LIVE_CSS_SERVER="https://github.com/saneaspect/gtk4-live-css/releases/download/repo"
 
 SKEL_DIR="${SKEL_DIR:-/etc/skel}"
 SYS_LOCAL_BIN="${SYS_LOCAL_BIN:-/usr/local/bin}"
@@ -59,12 +63,18 @@ log_info() { printf "  ${C_DIM}%s${C_RST}\n" "$*"; }
 
 confirm() {
     local prompt="$1"
+    local default_ans="${2:-N}"
     if [[ "$AUTO_YES" -eq 1 ]]; then
         return 0
     fi
     local ans
-    read -r -p "  $prompt [y/N]: " ans || true
-    [[ "$ans" =~ ^[yYsS]$ ]]
+    if [[ "${default_ans^^}" == "Y" ]]; then
+        read -r -p "  $prompt [Y/n]: " ans || true
+        [[ -z "$ans" || "$ans" =~ ^[yYsS]$ ]]
+    else
+        read -r -p "  $prompt [y/N]: " ans || true
+        [[ "$ans" =~ ^[yYsS]$ ]]
+    fi
 }
 
 usage() {
@@ -82,6 +92,7 @@ Opciones:
       --skip-rembg    Omite la configuración interactiva de rembg para el Lockscreen
       --no-system-wide Omite instalación global (/usr/local/bin, /etc/skel y otros usuarios)
       --with-raiz     Instala hooks/archivos de sistema (pacman hook + matugen.py vía elevación)
+      --with-gtk4-live-css Instala gtk4-live-css sin preguntar (recarga CSS GTK4 en vivo)
       --default-wallpaper Ignora wallpaper previo del DE y usa el default de CripertoOS
       --no-wallpaper  Omite generación inicial de paleta pywal / wallpaper cache
       --no-exit       No solicita reiniciar sesión de Hyprland al finalizar
@@ -108,6 +119,7 @@ _parse_args() {
             --skip-rembg)       SKIP_REMBG=1; shift ;;
             --no-system-wide)   NO_SYSTEM_WIDE=1; shift ;;
             --with-raiz)        WITH_RAIZ=1; shift ;;
+            --with-gtk4-live-css) WITH_GTK4_LIVE_CSS=1; shift ;;
             --default-wallpaper) DEFAULT_WALLPAPER_ONLY=1; shift ;;
             --no-wallpaper)     NO_WALLPAPER=1; shift ;;
             --no-exit)          NO_HYPR_EXIT=1; shift ;;
@@ -398,6 +410,130 @@ _ensure_pacman_ignorepkg() {
     fi
     rm -f "$tmp"
     log_ok "Agregado 'IgnorePkg = $pkg' en $conf para evitar sustituciones de CachyOS"
+}
+
+_pacman_conf_has_repo() {
+    local repo_name="$1"
+    local conf="${2:-/etc/pacman.conf}"
+    [[ -f "$conf" ]] && grep -qE "^[[:space:]]*\\[$repo_name\\][[:space:]]*$" "$conf"
+}
+
+_ensure_pacman_saneaspect_repo() {
+    local conf="${1:-/etc/pacman.conf}"
+    if [[ ! -f "$conf" ]]; then
+        log_fail "No se encontró $conf"
+        return 1
+    fi
+    if _pacman_conf_has_repo "saneaspect" "$conf"; then
+        log_info "Repositorio [saneaspect] ya presente en $conf"
+        return 0
+    fi
+
+    local tmp
+    tmp="$(mktemp)"
+    cp "$conf" "$tmp"
+    {
+        printf '\n# >>> gtk4-live-css (saneaspect)\n'
+        printf '[saneaspect]\n'
+        printf 'SigLevel = Optional TrustAll\n'
+        printf 'Server = %s\n' "$GTK4_LIVE_CSS_SERVER"
+        printf '# <<< gtk4-live-css (saneaspect)\n'
+    } >> "$tmp"
+
+    if [[ "$conf" == "/etc/pacman.conf" ]]; then
+        _sudo install -m644 "$tmp" "$conf"
+    else
+        install -m644 "$tmp" "$conf"
+    fi
+    rm -f "$tmp"
+    log_ok "Repositorio [saneaspect] agregado en $conf"
+}
+
+_show_gtk4_live_css_info() {
+    printf "\n  ${C_BLU}Proyecto:${C_RST} %s\n" "$GTK4_LIVE_CSS_URL"
+
+    local opened_browser=0
+    if [[ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]] && command -v xdg-open >/dev/null 2>&1; then
+        local browser_handler=""
+        if command -v xdg-mime >/dev/null 2>&1; then
+            browser_handler="$(xdg-mime query default x-scheme-handler/https 2>/dev/null || true)"
+        fi
+        if [[ -n "$browser_handler" ]]; then
+            nohup xdg-open "$GTK4_LIVE_CSS_URL" >/dev/null 2>&1 </dev/null &
+            opened_browser=1
+            log_ok "Abriendo repositorio y README en el navegador ($browser_handler)..."
+        fi
+    fi
+
+    if [[ "$opened_browser" -eq 0 ]]; then
+        if command -v curl >/dev/null 2>&1; then
+            local readme_txt=""
+            readme_txt="$(curl -fsSL --max-time 8 "$GTK4_LIVE_CSS_README_RAW" 2>/dev/null || true)"
+            if [[ -n "$readme_txt" ]]; then
+                printf "\n${C_DIM}── README.md (saneaspect/gtk4-live-css) ───────────────────────────────────${C_RST}\n"
+                printf "%s\n" "$readme_txt"
+                printf "${C_DIM}────────────────────────────────────────────────────────────────────────────${C_RST}\n\n"
+                return 0
+            fi
+        fi
+        log_warn "No hay navegador configurado ni conexión para descargar el README. Abrí manualmente:"
+        printf "  %s\n\n" "$GTK4_LIVE_CSS_URL"
+    fi
+}
+
+_install_gtk4_live_css() {
+    local conf="${PACMAN_CONF:-/etc/pacman.conf}"
+
+    if pacman -Qq gtk4-live-css >/dev/null 2>&1; then
+        log_ok "gtk4-live-css ya está instalado (recarga en vivo GTK4 activa)"
+        return 0
+    fi
+
+    printf "\n${C_BLU}==> Opcional: gtk4-live-css (colores en vivo para Nautilus / apps GTK4)${C_RST}\n"
+    printf "  • Qué hace: en GTK4 normal, apps como Nautilus leen el tema una sola vez al\n"
+    printf "    abrirse. gtk4-live-css reemplaza 'gtk4' con un parche que recarga los colores\n"
+    printf "    al instante cuando cambiás de wallpaper.\n"
+    printf "  • A tener en cuenta: agrega el repo externo [saneaspect] en pacman.conf\n"
+    printf "    (paquete compilado en GitHub Actions sin firma GPG).\n"
+    printf "  • Reversible: volvés al oficial en cualquier momento con 'sudo pacman -S gtk4'.\n"
+    printf "  • Enlace: %s\n" "$GTK4_LIVE_CSS_URL"
+
+    if [[ "$WITH_GTK4_LIVE_CSS" -ne 1 ]]; then
+        if [[ "$AUTO_YES" -eq 1 ]]; then
+            log_info "gtk4-live-css omitido por defecto (pasá --with-gtk4-live-css para instalarlo automático)"
+            return 0
+        fi
+
+        local ans=""
+        while true; do
+            read -r -p "  ¿Instalar gtk4-live-css? [y/N/? para ver README/enlace]: " ans || { ans="n"; break; }
+            case "${ans,,}" in
+                "?"|"h"|"help")
+                    _show_gtk4_live_css_info
+                    ;;
+                s|si|sí|y|yes)
+                    break
+                    ;;
+                ""|n|no)
+                    log_info "gtk4-live-css omitido (las apps GTK4 tomarán los colores al reabrirse)"
+                    return 0
+                    ;;
+                *)
+                    printf "  Escribí 'y' (sí), 'n' (no) o '?' para abrir el enlace / README.\n"
+                    ;;
+            esac
+        done
+    fi
+
+    _init_privilege_escalation || return 1
+    _ensure_pacman_saneaspect_repo "$conf" || return 1
+
+    log_info "Sincronizando e instalando gtk4-live-css (reemplaza gtk4)..."
+    if _sudo pacman -Syu --noconfirm --ask=4 gtk4-live-css; then
+        log_ok "gtk4-live-css instalado correctamente (Nautilus y apps GTK4 recargarán colores en vivo)"
+    else
+        log_warn "No se pudo instalar gtk4-live-css desde [saneaspect]; se mantiene gtk4 estándar"
+    fi
 }
 
 _detect_noctalia_conflict() {
@@ -791,10 +927,7 @@ phase_pkgs() {
 
     if [[ "$pending_total" -eq 0 && "$noctalia_conflict" -eq 0 ]]; then
         log_ok "Todos los paquetes declarados ya están instalados"
-        return 0
-    fi
-
-    if confirm "¿Instalar los paquetes pendientes ahora (sin preguntas intermedias ni edición de PKGBUILDs)?"; then
+    elif confirm "¿Instalar los paquetes pendientes ahora (sin preguntas intermedias ni edición de PKGBUILDs)?"; then
         _init_privilege_escalation || return 1
 
         local -a ignore_args=()
@@ -839,6 +972,8 @@ phase_pkgs() {
     else
         log_warn "Instalación de paquetes omitida por el usuario"
     fi
+
+    _install_gtk4_live_css
 }
 
 # ── Fase 2: Repositorios externos (Quickshell-config & Hyprland-config) ───────
