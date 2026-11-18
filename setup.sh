@@ -31,6 +31,8 @@ DEFAULT_WALLPAPER_ONLY="${DEFAULT_WALLPAPER_ONLY:-0}"
 QS_PKG_MODE="${QS_PKG_MODE:-}"
 SKIP_REMBG="${SKIP_REMBG:-0}"
 NO_SYSTEM_WIDE="${NO_SYSTEM_WIDE:-0}"
+NO_HYPR_EXIT="${NO_HYPR_EXIT:-0}"
+PARU_AUR_URL="${PARU_AUR_URL:-https://aur.archlinux.org/paru.git}"
 
 SKEL_DIR="${SKEL_DIR:-/etc/skel}"
 SYS_LOCAL_BIN="${SYS_LOCAL_BIN:-/usr/local/bin}"
@@ -82,6 +84,7 @@ Opciones:
       --with-raiz     Instala hooks/archivos de sistema (pacman hook + matugen.py vía elevación)
       --default-wallpaper Ignora wallpaper previo del DE y usa el default de CripertoOS
       --no-wallpaper  Omite generación inicial de paleta pywal / wallpaper cache
+      --no-exit       No solicita reiniciar sesión de Hyprland al finalizar
   -h, --help          Muestra esta ayuda
 
 Variables opcionales:
@@ -107,6 +110,7 @@ _parse_args() {
             --with-raiz)        WITH_RAIZ=1; shift ;;
             --default-wallpaper) DEFAULT_WALLPAPER_ONLY=1; shift ;;
             --no-wallpaper)     NO_WALLPAPER=1; shift ;;
+            --no-exit)          NO_HYPR_EXIT=1; shift ;;
             -h|--help)      usage; exit 0 ;;
             *) echo "Opción desconocida: $1" >&2; usage; exit 1 ;;
         esac
@@ -583,6 +587,88 @@ _verify_critical_packages() {
     fi
 }
 
+_ensure_paru() {
+    if command -v paru >/dev/null 2>&1; then
+        return 0
+    fi
+
+    log_warn "'paru' no está instalado en el sistema (requerido para paquetes AUR)."
+    if ! confirm "¿Intentar instalar 'paru' ahora automáticamente?" "Y"; then
+        log_warn "Instalación de 'paru' omitida por el usuario."
+        return 1
+    fi
+
+    # Método 1: repositorio pacman (disponible en CachyOS / repos de terceros)
+    if pacman -Si paru >/dev/null 2>&1; then
+        log_info "Método 1: intentando instalar 'paru' vía pacman..."
+        if _sudo pacman -S --needed --noconfirm paru; then
+            hash -r 2>/dev/null || true
+            if command -v paru >/dev/null 2>&1; then
+                log_ok "'paru' instalado correctamente vía pacman"
+                return 0
+            fi
+        fi
+        log_warn "Falló la instalación de 'paru' vía pacman."
+    else
+        log_info "'paru' no está disponible en los repositorios pacman configurados."
+    fi
+
+    # Método 2: clonar AUR en caché y compilar con makepkg
+    local paru_cache="$XDG_CACHE_HOME/paru-aur"
+    if ! confirm "¿Clonar '$PARU_AUR_URL' en '$paru_cache' y compilar/instalar 'paru' desde AUR?" "Y"; then
+        log_warn "Compilación de 'paru' desde AUR omitida por el usuario."
+        return 1
+    fi
+
+    log_info "Método 2: instalando dependencias base de compilación (base-devel, git, rust)..."
+    if ! _sudo pacman -S --needed --noconfirm base-devel git rust; then
+        log_fail "No se pudieron instalar dependencias (base-devel/git/rust) para compilar 'paru'"
+        return 1
+    fi
+
+    rm -rf "$paru_cache"
+    mkdir -p "$(dirname "$paru_cache")"
+    log_info "Clonando $PARU_AUR_URL en $paru_cache..."
+    if ! git clone --depth=1 "$PARU_AUR_URL" "$paru_cache"; then
+        log_fail "No se pudo clonar $PARU_AUR_URL"
+        return 1
+    fi
+
+    log_info "Compilando paquete 'paru' en caché (makepkg)..."
+    local makepkg_rc=0
+    (
+        cd "$paru_cache"
+        makepkg -s --noconfirm
+    ) || makepkg_rc=$?
+
+    if [[ "$makepkg_rc" -ne 0 ]]; then
+        log_fail "Falló makepkg al compilar 'paru'"
+        return 1
+    fi
+
+    local -a built_pkgs=()
+    while IFS= read -r -d '' p; do
+        [[ "$p" == *-debug-* ]] && continue
+        built_pkgs+=("$p")
+    done < <(find "$paru_cache" -maxdepth 1 -type f -name 'paru-*.pkg.tar*' -print0)
+
+    if [[ "${#built_pkgs[@]}" -eq 0 ]]; then
+        log_fail "makepkg terminó sin generar un paquete .pkg.tar* en $paru_cache"
+        return 1
+    fi
+
+    if _sudo pacman -U --noconfirm "${built_pkgs[@]}"; then
+        hash -r 2>/dev/null || true
+        if command -v paru >/dev/null 2>&1; then
+            log_ok "'paru' compilado e instalado correctamente desde AUR"
+            return 0
+        fi
+    fi
+
+    log_fail "No se pudo instalar el paquete compilado de 'paru'"
+    return 1
+}
+
 phase_pkgs() {
     if [[ "$SKIP_PKGS" -eq 1 ]]; then
         log_step "Fase 1: Paquetes (omitido por --skip-pkgs)"
@@ -595,8 +681,8 @@ phase_pkgs() {
         return 1
     fi
 
-    if ! command -v paru >/dev/null 2>&1; then
-        log_warn "'paru' no está instalado. Instalalo primero para continuar con AUR + pacman."
+    if ! _ensure_paru; then
+        log_warn "'paru' no disponible; no se pueden procesar paquetes AUR + pacman."
         return 1
     fi
 
@@ -3142,6 +3228,39 @@ _print_session_notice() {
     printf "${C_YLW}╚════════════════════════════════════════════════════════════════════════════╝${C_RST}\n\n"
 }
 
+_prompt_hyprland_session_restart() {
+    local verify_rc="${1:-0}"
+    if [[ "$NO_HYPR_EXIT" -eq 1 ]]; then
+        return 0
+    fi
+    if [[ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] || ! command -v hyprctl >/dev/null 2>&1; then
+        return 0
+    fi
+    # Verificar que las configs mínimas existan antes de salir de Hyprland
+    if [[ ! -f "$XDG_CONFIG_HOME/quickshell/CripertoShell/shell.qml" ]] || \
+       [[ ! -f "$XDG_CONFIG_HOME/hypr/hyprland.lua" && ! -f "$XDG_CONFIG_HOME/hypr/hyprland.conf" ]]; then
+        return 0
+    fi
+
+    printf "  Se detectó una sesión activa de Hyprland.\n"
+    if [[ "$verify_rc" -ne 0 ]]; then
+        log_warn "Hubo advertencias/fallos en verificación, pero las configs base de Hyprland y CripertoShell están presentes."
+    fi
+    if ! confirm "¿Reiniciar sesión Hyprland? (te devolverá al gestor de sesión)" "Y"; then
+        log_info "Sesión actual mantenida. Cerrá sesión manualmente cuando quieras aplicar todo."
+        return 0
+    fi
+
+    local wait_secs="${HYPR_EXIT_WAIT_SECONDS:-10}"
+    local i
+    for ((i = wait_secs; i > 0; i--)); do
+        printf "\r  ${C_YLW}Cerrando sesión de Hyprland en %2ds...${C_RST} (Ctrl+C para cancelar) " "$i"
+        sleep 1
+    done
+    printf "\r  ${C_GRN}Ejecutando hyprctl dispatch exit...${C_RST}                                  \n"
+    hyprctl dispatch exit >/dev/null 2>&1 || true
+}
+
 # ── Flujo principal ───────────────────────────────────────────────────────────
 main() {
     if [[ "$CHECK_ONLY" -eq 1 ]]; then
@@ -3161,6 +3280,7 @@ main() {
     local verify_rc=0
     phase_verify || verify_rc=$?
     _print_session_notice
+    _prompt_hyprland_session_restart "$verify_rc"
     return "$verify_rc"
 }
 
