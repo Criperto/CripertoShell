@@ -1,0 +1,37 @@
+[config]
+
+[templates.colors]
+input_path = '~/.config/matugen/templates/colors'
+output_path = '~/.cache/wal/colors'
+
+[templates.colors_sh]
+input_path = '~/.config/matugen/templates/colors.sh'
+output_path = '~/.cache/wal/colors.sh'
+
+[templates.kitty]
+input_path = '~/.config/matugen/templates/colors-kitty.conf'
+output_path = '~/.cache/wal/colors-kitty.conf'
+
+[templates.hyprland]
+input_path = '~/.config/matugen/templates/colors-hyprland.conf'
+output_path = '~/.cache/wal/colors-hyprland.conf'
+
+[templates.gtk_wal]
+input_path = '~/.config/matugen/templates/gtk-wal-colors.css'
+output_path = '~/.cache/wal/gtk-wal-colors.css'
+
+[templates.kvantum_cfg]
+input_path = '~/.config/matugen/templates/pywal.kvconfig'
+output_path = '~/.cache/wal/pywal.kvconfig'
+
+[templates.kvantum_svg]
+input_path = '~/.config/matugen/templates/pywal.svg'
+output_path = '~/.cache/wal/pywal.svg'
+
+[templates.discord]
+input_path = '~/.config/matugen/templates/Material-Discord.theme.css'
+output_path = '~/.cache/wal/Material-Discord.theme.css'
+
+[templates.gradience]
+input_path = '~/.config/matugen/templates/pywal.json'
+output_path = '~/.cache/wal/pywal.json'

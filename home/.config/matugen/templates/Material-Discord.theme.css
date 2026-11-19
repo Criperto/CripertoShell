@@ -1,0 +1,57 @@
+/**
+ * @name Material Discord + Matugen
+ * @version 3.0.7
+ * Template: ~/.config/matugen/templates/Material-Discord.theme.css
+ * Output:   ~/.cache/wal/Material-Discord.theme.css
+ */
+
+@import url("https://capnkitten.github.io/BetterDiscord/Themes/Material-Discord/css/source.css");
+@import url("https://capnkitten.github.io/BetterDiscord/Themes/Material-Discord/css/addons/material-you/source.css");
+
+/* Material You settings */
+.theme-dark {
+    --saturation-modifier: 0.31;
+    --lightness-modifier: 0.225;
+    --text-lightness-modifier: 1.0;
+}
+
+.theme-light {
+    --saturation-modifier: 0.74;
+    --lightness-modifier: 2.125;
+    --text-lightness-modifier: 1.0;
+}
+
+:root {
+    --accent-hue:        {{colors.color4.default.hue}};
+    --accent-saturation: {{colors.color4.default.saturation}}%;
+    --accent-lightness:  {{colors.color4.default.lightness}}%;
+
+    --alert-hue:         {{colors.color1.default.hue}};
+    --alert-saturation:  {{colors.color1.default.saturation}}%;
+    --alert-lightness:   {{colors.color1.default.lightness}}%;
+
+    --app-font: "Google Sans Flex";
+    --app-font-width: 100;
+    --app-font-roundness: 100;
+
+    --message-radius: 18px;
+    --message-padding-top: 8px;
+    --message-padding-side: 12px;
+    --media-radius: 10px;
+    --card-radius: 8px;
+    --card-radius-big: 18px;
+    --button-height: 40px;
+    --button-padding: 16px;
+    --button-action-color: hsl(0,0%,100%);
+    --input-height: 40px;
+    --input-padding: 12px;
+    --popout-radius: 8px;
+    --popout-radius-big: 18px;
+    --tooltip-color: hsl(0,0%,38%,0.9);
+    --tooltip-text-color: hsl(0,0%,87%);
+    --tooltip-font-size: 12px;
+    --tooltip-padding: 8px;
+    --tooltip-radius: 8px;
+    --scrollbar-width: 10px;
+    --scrollbar-thin-width: 6px;
+}

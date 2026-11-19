@@ -1,5 +1,5 @@
 # ─────────────────────────────────────────────────────────────────────────────
-# Dependencias del entorno Hyprland + Quickshell + Pywal/Matugen
+# Dependencias del entorno Hyprland + Quickshell + Matugen
 # Arch Linux — pacman + AUR (gestionado vía paru).
 # ─────────────────────────────────────────────────────────────────────────────
 
@@ -22,10 +22,8 @@
 # qt6ct                → configuración de estilo/fuente/iconos para Qt6
 # xsettingsd           → sincronización de tema GTK (CripertoGTK) en Wayland/XWayland
 # whitesur-icon-theme  → tema de iconos WhiteSur-dark para CripertoGTK [AUR]
-# python-pywal16-git   → generador de paletas de 16 colores y plantillas (wal) [AUR]
-# python-materialyoucolor → librería de color Material You para Python [AUR]
-# python-pillow        → librería PIL/Pillow (requerida por matugen.py y matugenlight.py)
-# imagemagick          → `magick` (procesamiento de imágenes y paletas)
+# matugen              → generador Material You en Rust (paletas + plantillas)
+# imagemagick          → `magick` (recorte de área en screenshot.sh)
 #
 # ── Audio / PipeWire ─────────────────────────────────────────────────────────
 # pipewire             → servidor multimedia principal
@@ -70,7 +68,7 @@
 #
 # ── Compilación / Scripts ────────────────────────────────────────────────────
 # rust                 → compilador cargo para binario nativo qs-helper
-# python               → intérprete de Python 3 (requerido por pywal)
+# python               → intérprete Python 3 (scripts de soporte como rembg)
 #
 # ── Tipografía (Google Sans + Nerd Symbols) ──────────────────────────────────
 # ttf-google-sans         [AUR] → Google Sans & Google Sans Display
@@ -93,9 +91,7 @@ paru -S --needed \
     qt5ct \
     qt6ct \
     xsettingsd \
-    python-pywal16-git \
-    python-materialyoucolor \
-    python-pillow \
+    matugen \
     imagemagick \
     pipewire \
     pipewire-pulse \

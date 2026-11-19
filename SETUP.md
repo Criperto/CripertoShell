@@ -1,4 +1,4 @@
-# CripertoOS — Setup Hyprland + CripertoShell + Pywal/Matugen
+# CripertoOS — Setup Hyprland + CripertoShell + Matugen
 
 Este repositorio centraliza la instalación pública de dotfiles del entorno **Arch Linux + Hyprland + CripertoShell**, descargando los repositorios independientes de **Quickshell** e **Hyprland** y desplegando las configuraciones genéricas del sistema.
 
@@ -36,11 +36,12 @@ Repositorios clonados por setup.sh:
 
 ```
 wallpaper.sh <ruta_archivo>
-   ├── Si es video/gif → ffmpeg extrae frame de análisis
-   ├── wal -i imagen --backend matugen
-   │      └── genera paletas en ~/.cache/wal/* desde ~/.config/wal/templates/*
+   ├── Si es gif → ffmpeg extrae frame de análisis
+   ├── qs-helper theme image <imagen>
+   │      ├── matugen image --dry-run -j hex → mapeo de 16 colores a ~/.cache/wal/colors.json
+   │      └── matugen json → renderiza ~/.config/matugen/templates/* hacia ~/.cache/wal/*
    ├── ~/.cache/wal/pywal.{kvconfig,svg} → Kvantum (symlinks en vivo para Qt5/Qt6)
-   └── ~/.config/wal/postrun/gtk-pywal.sh → recolorea GTK3/GTK4 (CripertoGTK)
+   └── ~/.config/matugen/postrun/{gtk-pywal.sh,qt6ct-helium-pywal.sh} → recolorea GTK3/GTK4 y Qt5/Qt6
 ```
 
 ### 2.2 Symlinks dinámicos vs archivos reales
@@ -51,11 +52,12 @@ Este setup minimiza los symlinks al mínimo estrictamente necesario para sincron
 |---|---|---|
 | `~/.config/Kvantum/pywal/pywal.kvconfig` | `~/.cache/wal/pywal.kvconfig` | Kvantum lee los colores regenerados en vivo |
 | `~/.config/Kvantum/pywal/pywal.svg` | `~/.cache/wal/pywal.svg` | Tema SVG dinámico de Kvantum |
-| `~/.config/wal/postrun/gtk-pywal.sh` | `~/.config/quickshell/CripertoShell/scripts/theme/gtk/gtk-pywal.sh` | Actualizaciones directas desde `Quickshell-config` |
+| `~/.config/matugen/postrun/gtk-pywal.sh` | `~/.config/quickshell/CripertoShell/scripts/theme/gtk/gtk-pywal.sh` | Actualizaciones directas desde `Quickshell-config` |
+| `~/.config/matugen/postrun/qt6ct-helium-pywal.sh` | `~/.config/quickshell/CripertoShell/scripts/theme/qt/qt6ct-helium-pywal.sh` | Sincroniza `style-colors.conf` para apps Fusion |
 | `~/.local/bin/{qs-helper,qs-reload,qs-slurp}` | `~/.config/quickshell/CripertoShell/...` | Comandos en `$PATH` |
 | `~/.config/quickshell/CripertoShell/bin/qs-helper` | `../tools/qs-helper/target/release/qs-helper` | Binario Rust compilado |
 
-Los templates de `wal/templates/*`, `gtk-4.0/{assets,gtk-dark.css}` y `~/.local/share/themes/{CripertoGTK,CripertoBridge}` se despliegan como **archivos reales**.
+Los templates de `matugen/templates/*`, `gtk-4.0/{assets,gtk-dark.css}` y `~/.local/share/themes/{CripertoGTK,CripertoBridge}` se despliegan como **archivos reales**.
 
 ---
 
@@ -74,8 +76,7 @@ Opciones útiles:
 - `./setup.sh --yes`: acepta confirmaciones automáticamente.
 - `./setup.sh --skip-pkgs`: omite instalación vía `paru` (útil si ya instalaste `paquetes.txt`).
 - `./setup.sh --skip-clone`: usa los repositorios ya presentes en `~/.config/quickshell` y `~/.config/hypr`.
-- `./setup.sh --with-raiz`: instala además `/etc/pacman.d/hooks/pywal-matugen.hook` y el backend `matugen.py` en `pywal/backends/` vía `sudo`.
-- `./setup.sh --check-only`: audita binarios, repos, caché de pywal y symlinks rotos sin modificar nada.
+- `./setup.sh --check-only`: audita binarios, repos, caché de paleta y symlinks rotos sin modificar nada.
 
 Para ejecutar CripertoShell de forma independiente tras clonar solo `Quickshell-config`:
 
@@ -91,6 +92,6 @@ quickshell -c CripertoShell -d
 | Síntoma | Causa probable / solución |
 |---|---|
 | Apps Qt no cambian de color | Verificar `kvantummanager --set pywal` y variables `QT_STYLE_OVERRIDE=kvantum` / `QT_QPA_PLATFORMTHEME=qt6ct` |
-| `wal --backend matugen` falla | Ejecutar `./setup.sh --with-raiz` para copiar `matugen.py` y `matugenlight.py` a `pywal/backends/` |
+| `qs-helper theme` / `matugen` falla | Verificar que `matugen` esté instalado y exista `~/.config/matugen/config.toml` |
 | `qs-helper` no responde | Verificar que `rust` (`cargo`) esté instalado y ejecutar `CripertoShell/scripts/build-helper.sh` |
 | Diagnóstico completo del entorno | Ejecutar `./setup.sh --check-only` |

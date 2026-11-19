@@ -1,0 +1,130 @@
+/* Matugen color overrides para CripertoGTK (GTK3/GTK4)
+ * Template: ~/.config/matugen/templates/gtk-wal-colors.css
+ * Output:   ~/.cache/wal/gtk-wal-colors.css
+ */
+
+@define-color theme_bg_color             {{colors.color0.default.hex}};
+@define-color theme_base_color           {{colors.color0.default.hex | lighten: 8.0}};
+@define-color theme_unfocused_bg_color   {{colors.color0.default.hex}};
+@define-color theme_unfocused_base_color {{colors.color0.default.hex | lighten: 8.0}};
+@define-color insensitive_bg_color       {{colors.color8.default.hex}};
+@define-color insensitive_base_color     {{colors.color0.default.hex}};
+
+@define-color theme_fg_color             {{colors.color7.default.hex}};
+@define-color theme_text_color           {{colors.color7.default.hex}};
+@define-color theme_unfocused_fg_color   {{colors.color7.default.hex}};
+@define-color theme_unfocused_text_color {{colors.color7.default.hex}};
+
+@define-color theme_selected_bg_color    {{colors.color1.default.hex}};
+@define-color theme_selected_fg_color    {{colors.color7.default.hex}};
+@define-color theme_unfocused_selected_bg_color {{colors.color1.default.hex}};
+@define-color theme_unfocused_selected_fg_color {{colors.color7.default.hex}};
+
+@define-color borders                    alpha({{colors.color7.default.hex}}, 0.12);
+@define-color unfocused_borders          alpha({{colors.color7.default.hex}}, 0.08);
+
+@define-color insensitive_fg_color       alpha({{colors.color7.default.hex}}, 0.5);
+@define-color unfocused_insensitive_color alpha({{colors.color7.default.hex}}, 0.5);
+
+@define-color warning_color  {{colors.color3.default.hex}};
+@define-color error_color    {{colors.color1.default.hex}};
+@define-color success_color  {{colors.color2.default.hex}};
+
+/* Accent general (botones, checkboxes, switches) */
+@define-color accent_color        {{colors.color1.default.hex}};
+@define-color accent_bg_color     {{colors.color1.default.hex}};
+@define-color accent_fg_color     {{colors.color7.default.hex}};
+@define-color accent_label_color  {{colors.color1.default.hex}};
+
+/* Hover de botones → color2 */
+button:hover {
+    background-color: alpha({{colors.color2.default.hex}}, 1.0);
+    box-shadow: inset 0 0 0 9999px alpha({{colors.color2.default.hex}}, 0.12);
+    color: {{colors.color15.default.hex}};
+}
+
+button:hover:not(.suggested-action):not(.destructive-action) {
+    box-shadow: inset 0 0 0 9999px alpha({{colors.color2.default.hex}}, 0.12);
+    color: {{colors.color15.default.hex}};
+}
+
+button:active,
+button:checked {
+    background-color: alpha({{colors.color1.default.hex}}, 1.0);
+    box-shadow: inset 0 0 0 9999px alpha({{colors.color2.default.hex}}, 0.2);
+    color: {{colors.color15.default.hex}};
+}
+
+/* ── Variables de menú/popover ─────────────────────────────────────────────── */
+@define-color menu_color                {{colors.color7.default.hex}};
+@define-color menu_bg_color             {{colors.color0.default.hex}};
+@define-color popover_bg_color          {{colors.color0.default.hex}};
+@define-color popover_fg_color          {{colors.color7.default.hex}};
+@define-color card_bg_color             {{colors.color0.default.hex}};
+@define-color dialog_bg_color           {{colors.color0.default.hex}};
+@define-color dialog_fg_color           {{colors.color7.default.hex}};
+
+/* ── Variables de Libadwaita (GTK4) ─────────────────────────────────────────── */
+@define-color window_bg_color             {{colors.color0.default.hex}};
+@define-color window_fg_color             {{colors.color7.default.hex}};
+@define-color view_bg_color               {{colors.color0.default.hex | lighten: 4.0}};
+@define-color view_fg_color               {{colors.color7.default.hex}};
+@define-color headerbar_bg_color          {{colors.color0.default.hex}};
+@define-color headerbar_fg_color          {{colors.color7.default.hex}};
+@define-color headerbar_border_color      alpha({{colors.color7.default.hex}}, 0.12);
+@define-color headerbar_backdrop_color    {{colors.color0.default.hex}};
+@define-color sidebar_bg_color            {{colors.color0.default.hex}};
+@define-color sidebar_fg_color            {{colors.color7.default.hex}};
+@define-color sidebar_backdrop_color      {{colors.color0.default.hex}};
+
+/* ── Menús desplegables: fondo color0 ──────────────────────────────────────── */
+menu {
+    background-color: {{colors.color0.default.hex}};
+    color: {{colors.color7.default.hex}};
+    border: none;
+}
+
+menu menuitem {
+    background-color: transparent;
+    color: {{colors.color7.default.hex}};
+}
+
+menu menuitem:hover,
+menu menuitem:selected {
+    background-color: alpha({{colors.color1.default.hex}}, 0.18);
+    color: {{colors.color7.default.hex}};
+}
+
+menu separator {
+    background-color: alpha({{colors.color7.default.hex}}, 0.1);
+}
+
+popover,
+popover > contents {
+    background-color: {{colors.color0.default.hex}};
+    color: {{colors.color7.default.hex}};
+    border: none;
+}
+
+popover modelbutton {
+    background-color: transparent;
+    color: {{colors.color7.default.hex}};
+}
+
+popover modelbutton:hover {
+    background-color: alpha({{colors.color1.default.hex}}, 0.18);
+    color: {{colors.color7.default.hex}};
+}
+
+/* ── Transparencia Unificada 0.90 para Ventanas GTK ── */
+window,
+window.background,
+.background,
+window.csd > box.vertical,
+window.background.csd > box.vertical,
+window.background > box.vertical,
+window.csd > box.vertical,
+window.background.csd > grid,
+window.background > grid {
+    background-color: alpha({{colors.color0.default.hex}}, 0.90);
+}

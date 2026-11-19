@@ -102,10 +102,10 @@ Opciones:
       --skip-services Omite habilitación de servicios systemd (NetworkManager, bluetooth, etc.)
       --skip-rembg    Omite la configuración interactiva de rembg para el Lockscreen
       --no-system-wide Omite instalación global (/usr/local/bin, /etc/skel y otros usuarios)
-      --with-raiz     Instala hooks/archivos de sistema (pacman hook + matugen.py vía elevación)
+      --with-raiz     Instala hooks/archivos de sistema opcionales definidos en raiz-paths.txt vía elevación
       --with-gtk4-live-css Instala gtk4-live-css sin preguntar (recarga CSS GTK4 en vivo)
       --default-wallpaper Ignora wallpaper previo del DE y usa el default de CripertoOS
-      --no-wallpaper  Omite generación inicial de paleta pywal / wallpaper cache
+      --no-wallpaper  Omite generación inicial de paleta matugen / wallpaper cache
       --no-exit       No solicita reiniciar sesión de Hyprland al finalizar
   -h, --help          Muestra esta ayuda
 
@@ -291,7 +291,7 @@ _fix_symlinks() {
     local hypr_dir="$XDG_CONFIG_HOME/hypr"
     local local_bin="$HOME/.local/bin"
 
-    mkdir -p "$local_bin" "$XDG_CONFIG_HOME/Kvantum/pywal" "$XDG_CONFIG_HOME/wal/postrun"
+    mkdir -p "$local_bin" "$XDG_CONFIG_HOME/Kvantum/pywal" "$XDG_CONFIG_HOME/matugen/postrun"
 
     # 1) Kvantum dinámico → ~/.cache/wal/*
     _link_rel "$XDG_CACHE_HOME/wal/pywal.kvconfig" "$XDG_CONFIG_HOME/Kvantum/pywal/pywal.kvconfig"
@@ -300,7 +300,10 @@ _fix_symlinks() {
     # 2) Postrun GTK, Qt QSS y utilidades CLI si CripertoShell está presente
     if [[ -d "$qs_dir" ]]; then
         if [[ -f "$qs_dir/scripts/theme/gtk/gtk-pywal.sh" ]]; then
-            _link_rel "$qs_dir/scripts/theme/gtk/gtk-pywal.sh" "$XDG_CONFIG_HOME/wal/postrun/gtk-pywal.sh"
+            _link_rel "$qs_dir/scripts/theme/gtk/gtk-pywal.sh" "$XDG_CONFIG_HOME/matugen/postrun/gtk-pywal.sh"
+        fi
+        if [[ -f "$qs_dir/scripts/theme/qt/qt6ct-helium-pywal.sh" ]]; then
+            _link_rel "$qs_dir/scripts/theme/qt/qt6ct-helium-pywal.sh" "$XDG_CONFIG_HOME/matugen/postrun/qt6ct-helium-pywal.sh"
         fi
         if [[ -f "$qs_dir/scripts/theme/qt/criperto-overrides.qss" ]]; then
             _link_rel "$qs_dir/scripts/theme/qt/criperto-overrides.qss" "$XDG_CONFIG_HOME/qt5ct/qss/criperto-overrides.qss"
@@ -328,7 +331,7 @@ _fix_symlinks() {
 
     # 3) Verificar que no queden symlinks rotos en carpetas gestionadas
     local broken
-    broken=$(find "$XDG_CONFIG_HOME/Kvantum" "$XDG_CONFIG_HOME/wal" "$XDG_CONFIG_HOME/gtk-3.0" "$XDG_CONFIG_HOME/gtk-4.0" "$XDG_CONFIG_HOME/qt5ct" "$XDG_CONFIG_HOME/qt6ct" "$local_bin" \
+    broken=$(find "$XDG_CONFIG_HOME/Kvantum" "$XDG_CONFIG_HOME/matugen" "$XDG_CONFIG_HOME/gtk-3.0" "$XDG_CONFIG_HOME/gtk-4.0" "$XDG_CONFIG_HOME/qt5ct" "$XDG_CONFIG_HOME/qt6ct" "$local_bin" \
         -maxdepth 3 -xtype l 2>/dev/null || true)
     if [[ -n "$broken" ]]; then
         while IFS= read -r b; do
@@ -826,34 +829,14 @@ _verify_critical_packages() {
         log_fail "Falta paquete/binario crítico: hyprland"
     fi
 
-    if ! command -v wal >/dev/null 2>&1 && ! pacman -Qq python-pywal16-git >/dev/null 2>&1 && ! pacman -Qq python-pywal16 >/dev/null 2>&1; then
-        log_warn "python-pywal16-git faltante tras batch; reintentando..."
-        _paru_exec -S --needed --noconfirm --skipreview --noprovides python-pywal16-git || _sudo pacman -S --needed --noconfirm python-pywal16 || true
+    if ! command -v matugen >/dev/null 2>&1 && ! pacman -Qq matugen >/dev/null 2>&1 && ! pacman -Qq matugen-bin >/dev/null 2>&1; then
+        log_warn "matugen faltante tras batch; reintentando..."
+        _sudo pacman -S --needed --noconfirm matugen || _paru_exec -S --needed --noconfirm --skipreview --noprovides matugen-bin || true
     fi
-    if command -v wal >/dev/null 2>&1 || pacman -Qq python-pywal16-git >/dev/null 2>&1 || pacman -Qq python-pywal16 >/dev/null 2>&1; then
-        log_ok "Crítico disponible: python-pywal16 (wal)"
+    if command -v matugen >/dev/null 2>&1 || pacman -Qq matugen >/dev/null 2>&1 || pacman -Qq matugen-bin >/dev/null 2>&1; then
+        log_ok "Crítico disponible: matugen"
     else
-        log_fail "Falta paquete/binario crítico: python-pywal16-git (wal)"
-    fi
-
-    if ! pacman -Qq python-materialyoucolor >/dev/null 2>&1; then
-        log_warn "python-materialyoucolor faltante tras batch; reintentando..."
-        _paru_exec -S --needed --noconfirm --skipreview --noprovides python-materialyoucolor || true
-    fi
-    if pacman -Qq python-materialyoucolor >/dev/null 2>&1; then
-        log_ok "Crítico disponible: python-materialyoucolor"
-    else
-        log_fail "Falta paquete crítico: python-materialyoucolor"
-    fi
-
-    if ! pacman -Qq python-pillow >/dev/null 2>&1; then
-        log_warn "python-pillow faltante tras batch; reintentando..."
-        _sudo pacman -S --needed --noconfirm python-pillow || true
-    fi
-    if pacman -Qq python-pillow >/dev/null 2>&1; then
-        log_ok "Crítico disponible: python-pillow"
-    else
-        log_fail "Falta paquete crítico: python-pillow"
+        log_fail "Falta paquete/binario crítico: matugen"
     fi
 }
 
@@ -2146,32 +2129,6 @@ _configure_hypr_input_layout() {
 }
 
 # ── Fase 3: Dotfiles genéricos y symlinks dinámicos ───────────────────────────
-_install_pywal_matugen_backends() {
-    local backends_src="$XDG_CONFIG_HOME/wal/backends"
-    if [[ -f "$backends_src/matugen.py" || -f "$backends_src/matugenlight.py" ]]; then
-        local installed_dirs=0
-        for d in /usr/lib/python3.*/site-packages/pywal/backends; do
-            [[ -d "$d" ]] || continue
-            for py_name in matugen.py matugenlight.py; do
-                if [[ -f "$backends_src/$py_name" ]]; then
-                    _sudo install -Dm644 "$backends_src/$py_name" "$d/$py_name"
-                fi
-            done
-            log_ok "Backends matugen instalados en $d"
-            installed_dirs=$((installed_dirs + 1))
-        done
-        if [[ "$installed_dirs" -eq 0 ]]; then
-            log_warn "No se encontró /usr/lib/python3.*/site-packages/pywal/backends (¿python-pywal16 aún no instalado?)"
-        fi
-    fi
-
-    local hook_src="$backends_src/pywal-matugen.hook"
-    if [[ -f "$hook_src" ]]; then
-        _sudo install -Dm644 "$hook_src" "/etc/pacman.d/hooks/pywal-matugen.hook"
-        log_ok "Instalado /etc/pacman.d/hooks/pywal-matugen.hook"
-    fi
-}
-
 phase_dotfiles() {
     log_step "Fase 3: Dotfiles genéricos en $HOME"
     if [[ ! -d "$HOME_SRC" ]]; then
@@ -2209,7 +2166,7 @@ phase_dotfiles() {
     # Respaldar dotfiles críticos si ya existen y no son symlinks del instalador
     local backup_dir="$HOME/.config-backup-$(date +%Y%m%d_%H%M%S)"
     local backed_up=0
-    for rel in .config/fastfetch .config/kitty .config/Kvantum .config/qt5ct .config/qt6ct .config/gtk-3.0 .config/gtk-4.0 .config/wal; do
+    for rel in .config/fastfetch .config/kitty .config/Kvantum .config/qt5ct .config/qt6ct .config/gtk-3.0 .config/gtk-4.0 .config/matugen .config/wal; do
         if [[ -e "$HOME/$rel" ]]; then
             if [[ "$backed_up" -eq 0 ]]; then
                 mkdir -p "$backup_dir"
@@ -2246,14 +2203,14 @@ phase_dotfiles() {
     rm -f "$XDG_CONFIG_HOME/gtk-3.0/gtk.css"
     rm -f "$XDG_CONFIG_HOME/gtk-4.0/assets/assets"
 
-    # Asegurar archivos reales (no symlinks) para gtk-4.0 y wal/templates
-    for f in "$XDG_CONFIG_HOME/wal/templates/pywal.kvconfig" "$XDG_CONFIG_HOME/wal/templates/pywal.svg"; do
+    # Asegurar archivos reales (no symlinks) para matugen/templates
+    for f in "$XDG_CONFIG_HOME/matugen/templates/pywal.kvconfig" "$XDG_CONFIG_HOME/matugen/templates/pywal.svg" "$XDG_CONFIG_HOME/matugen/templates/gtk-wal-colors.css"; do
         if [[ -L "$f" ]]; then
             local src_name
             src_name="$(basename "$f")"
             rm -f "$f"
-            if [[ -f "$HOME_SRC/.config/wal/templates/$src_name" ]]; then
-                cp -f "$HOME_SRC/.config/wal/templates/$src_name" "$f"
+            if [[ -f "$HOME_SRC/.config/matugen/templates/$src_name" ]]; then
+                cp -f "$HOME_SRC/.config/matugen/templates/$src_name" "$f"
             fi
         fi
     done
@@ -2261,16 +2218,12 @@ phase_dotfiles() {
     # Sustitución quirúrgica de placeholder __HOME__ (cero sed global sobre ~/.config)
     for target in \
         "$XDG_CONFIG_HOME/qt5ct/qt5ct.conf" \
-        "$XDG_CONFIG_HOME/qt6ct/qt6ct.conf" \
-        "$XDG_CONFIG_HOME/wal/backends/pywal-matugen.hook"
+        "$XDG_CONFIG_HOME/qt6ct/qt6ct.conf"
     do
         if [[ -f "$target" ]]; then
             sed -i "s|__HOME__|$HOME|g" "$target"
         fi
     done
-
-    # Instalar backends matugen.py / matugenlight.py y hook de pacman vía sudo install -Dm644
-    _install_pywal_matugen_backends
 
     # Construir qs-helper y preparar CripertoShell si existe
     local qs_dir="$XDG_CONFIG_HOME/quickshell/CripertoShell"
@@ -2795,21 +2748,27 @@ simulate_background_cache() {
             done < <(sed -nE 's/^[[:space:]]*output[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "$XDG_CONFIG_HOME/hypr/monitors.lua" || true)
         fi
 
-        if [[ ! -s "$XDG_CACHE_HOME/wal/colors.json" || ! -s "$XDG_CACHE_HOME/wal/pywal.kvconfig" || ! -s "$XDG_CACHE_HOME/wal/pywal.svg" || ! -s "$XDG_CACHE_HOME/wal/colors-hyprland.conf" ]] && command -v wal >/dev/null 2>&1; then
-            log_info "Generando paleta pywal inicial desde $(basename "$chosen_wp")..."
-            if wal -i "$chosen_wp" -n -s -t -e -q --backend matugen >/dev/null 2>&1; then
-                log_ok "Paleta pywal generada con --backend matugen"
-            else
-                log_warn "wal --backend matugen falló; intentando fallback --backend wal"
-                wal -i "$chosen_wp" -n -s -t -e -q --backend wal >/dev/null 2>&1 || true
+        if [[ ! -s "$XDG_CACHE_HOME/wal/colors.json" || ! -s "$XDG_CACHE_HOME/wal/pywal.kvconfig" || ! -s "$XDG_CACHE_HOME/wal/pywal.svg" || ! -s "$XDG_CACHE_HOME/wal/colors-hyprland.conf" ]]; then
+            local helper_bin="$qs_dir/bin/qs-helper"
+            [[ -x "$helper_bin" ]] || helper_bin="$HOME/.local/bin/qs-helper"
+            [[ -x "$helper_bin" ]] || helper_bin="$(command -v qs-helper 2>/dev/null || echo "")"
+            if [[ -n "$helper_bin" && -x "$helper_bin" ]] && command -v matugen >/dev/null 2>&1; then
+                log_info "Generando paleta matugen inicial desde $(basename "$chosen_wp")..."
+                if "$helper_bin" theme image "$chosen_wp" --config "$XDG_CONFIG_HOME/matugen/config.toml" --out-dir "$XDG_CACHE_HOME/wal" >/dev/null 2>&1; then
+                    log_ok "Paleta matugen generada"
+                else
+                    log_warn "qs-helper theme image falló al generar paleta inicial"
+                fi
             fi
         fi
     fi
 
-    if [[ -x "$XDG_CONFIG_HOME/wal/postrun/gtk-pywal.sh" && -s "$XDG_CACHE_HOME/wal/colors" ]]; then
-        log_info "Ejecutando gtk-pywal.sh para generar estilos GTK3/GTK4 iniciales..."
-        "$XDG_CONFIG_HOME/wal/postrun/gtk-pywal.sh" >/dev/null 2>&1 || log_warn "gtk-pywal.sh devolvió advertencia en modo headless"
-    fi
+    for post_script in "$XDG_CONFIG_HOME/matugen/postrun/gtk-pywal.sh" "$XDG_CONFIG_HOME/matugen/postrun/qt6ct-helium-pywal.sh"; do
+        if [[ -x "$post_script" && -s "$XDG_CACHE_HOME/wal/colors" ]]; then
+            log_info "Ejecutando $(basename "$post_script")..."
+            "$post_script" >/dev/null 2>&1 || log_warn "$(basename "$post_script") devolvió advertencia en modo headless"
+        fi
+    done
 }
 
 phase_themes() {
@@ -3141,15 +3100,18 @@ _rel_link() {
 
 [[ -e "$XDG_CONFIG_HOME/Kvantum/pywal/pywal.kvconfig" ]] || _rel_link "$XDG_CACHE_HOME/wal/pywal.kvconfig" "$XDG_CONFIG_HOME/Kvantum/pywal/pywal.kvconfig"
 [[ -e "$XDG_CONFIG_HOME/Kvantum/pywal/pywal.svg" ]]      || _rel_link "$XDG_CACHE_HOME/wal/pywal.svg"      "$XDG_CONFIG_HOME/Kvantum/pywal/pywal.svg"
-if [[ -f "$qs_dir/scripts/theme/gtk/gtk-pywal.sh" && ! -e "$XDG_CONFIG_HOME/wal/postrun/gtk-pywal.sh" ]]; then
-    _rel_link "$qs_dir/scripts/theme/gtk/gtk-pywal.sh" "$XDG_CONFIG_HOME/wal/postrun/gtk-pywal.sh"
+if [[ -f "$qs_dir/scripts/theme/gtk/gtk-pywal.sh" && ! -e "$XDG_CONFIG_HOME/matugen/postrun/gtk-pywal.sh" ]]; then
+    _rel_link "$qs_dir/scripts/theme/gtk/gtk-pywal.sh" "$XDG_CONFIG_HOME/matugen/postrun/gtk-pywal.sh"
+fi
+if [[ -f "$qs_dir/scripts/theme/qt/qt6ct-helium-pywal.sh" && ! -e "$XDG_CONFIG_HOME/matugen/postrun/qt6ct-helium-pywal.sh" ]]; then
+    _rel_link "$qs_dir/scripts/theme/qt/qt6ct-helium-pywal.sh" "$XDG_CONFIG_HOME/matugen/postrun/qt6ct-helium-pywal.sh"
 fi
 if [[ -f "$qs_dir/scripts/theme/qt/criperto-overrides.qss" ]]; then
     [[ -e "$XDG_CONFIG_HOME/qt5ct/qss/criperto-overrides.qss" ]] || _rel_link "$qs_dir/scripts/theme/qt/criperto-overrides.qss" "$XDG_CONFIG_HOME/qt5ct/qss/criperto-overrides.qss"
     [[ -e "$XDG_CONFIG_HOME/qt6ct/qss/criperto-overrides.qss" ]] || _rel_link "$qs_dir/scripts/theme/qt/criperto-overrides.qss" "$XDG_CONFIG_HOME/qt6ct/qss/criperto-overrides.qss"
 fi
 
-# Generar paleta pywal + CSS GTK inicial si aún no existe
+# Generar paleta matugen + CSS GTK/Qt inicial si aún no existe
 # (Solo usa CRIPERTO_INIT_WP cuando setup.sh migra un usuario existente con DE compatible;
 #  usuarios nuevos creados después usan siempre el fallback default-wallpaper.jpg)
 default_wp="$qs_dir/assets/default-wallpaper.jpg"
@@ -3170,16 +3132,23 @@ generated_wal=0
 if [[ -f "$init_wp" ]]; then
     [[ -s "$XDG_CACHE_HOME/qs-wallpaper/current" ]] || printf '%s\n' "$init_wp" > "$XDG_CACHE_HOME/qs-wallpaper/current"
     [[ -s "$XDG_CACHE_HOME/qs-wallpaper/type" ]]    || printf 'image\n' > "$XDG_CACHE_HOME/qs-wallpaper/type"
-    if [[ ! -s "$XDG_CACHE_HOME/wal/colors.json" || ! -s "$XDG_CACHE_HOME/wal/pywal.kvconfig" || ! -s "$XDG_CACHE_HOME/wal/pywal.svg" || ! -s "$XDG_CACHE_HOME/wal/colors-hyprland.conf" ]] && command -v wal >/dev/null 2>&1; then
-        if wal -i "$init_wp" -n -s -t -e -q --backend matugen >/dev/null 2>&1 || wal -i "$init_wp" -n -s -t -e -q --backend wal >/dev/null 2>&1; then
-            generated_wal=1
+    if [[ ! -s "$XDG_CACHE_HOME/wal/colors.json" || ! -s "$XDG_CACHE_HOME/wal/pywal.kvconfig" || ! -s "$XDG_CACHE_HOME/wal/pywal.svg" || ! -s "$XDG_CACHE_HOME/wal/colors-hyprland.conf" ]]; then
+        helper_bin="$HOME/.local/bin/qs-helper"
+        [[ -x "$helper_bin" ]] || helper_bin="$SYS_LOCAL_BIN/qs-helper"
+        [[ -x "$helper_bin" ]] || helper_bin="$(command -v qs-helper 2>/dev/null || echo "")"
+        if [[ -n "$helper_bin" && -x "$helper_bin" ]] && command -v matugen >/dev/null 2>&1; then
+            if "$helper_bin" theme image "$init_wp" --config "$XDG_CONFIG_HOME/matugen/config.toml" --out-dir "$XDG_CACHE_HOME/wal" >/dev/null 2>&1; then
+                generated_wal=1
+            fi
         fi
     fi
 fi
 
-if [[ -x "$XDG_CONFIG_HOME/wal/postrun/gtk-pywal.sh" && -s "$XDG_CACHE_HOME/wal/colors" ]]; then
-    "$XDG_CONFIG_HOME/wal/postrun/gtk-pywal.sh" >/dev/null 2>&1 || true
-fi
+for post_script in "$XDG_CONFIG_HOME/matugen/postrun/gtk-pywal.sh" "$XDG_CONFIG_HOME/matugen/postrun/qt6ct-helium-pywal.sh"; do
+    if [[ -x "$post_script" && -s "$XDG_CACHE_HOME/wal/colors" ]]; then
+        "$post_script" >/dev/null 2>&1 || true
+    fi
+done
 
 if command -v gsettings >/dev/null 2>&1 && [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
     gsettings set org.gnome.desktop.interface gtk-theme "CripertoGTK" 2>/dev/null || true
@@ -3247,7 +3216,7 @@ _stage_skel_tree() {
     local skel_bin="$stage_dir/.local/bin"
 
     mkdir -p "$skel_cfg" "$skel_data/themes" "$skel_bin" \
-        "$skel_cfg/Kvantum/pywal" "$skel_cfg/wal/postrun" "$skel_cfg/qt5ct/qss" "$skel_cfg/qt6ct/qss"
+        "$skel_cfg/Kvantum/pywal" "$skel_cfg/matugen/postrun" "$skel_cfg/qt5ct/qss" "$skel_cfg/qt6ct/qss"
 
     # 1) Copiar dotfiles genéricos desde OS/home (manteniendo __HOME__ intacto)
     if [[ -d "$HOME_SRC/.config" ]]; then
@@ -3275,13 +3244,13 @@ _stage_skel_tree() {
     fi
     rm -f "$skel_cfg/gtk-3.0/gtk.css" "$skel_cfg/gtk-4.0/assets/assets"
 
-    # Asegurar archivos reales en wal/templates dentro del stage
-    for f in "$skel_cfg/wal/templates/pywal.kvconfig" "$skel_cfg/wal/templates/pywal.svg"; do
+    # Asegurar archivos reales en matugen/templates dentro del stage
+    for f in "$skel_cfg/matugen/templates/pywal.kvconfig" "$skel_cfg/matugen/templates/pywal.svg" "$skel_cfg/matugen/templates/gtk-wal-colors.css"; do
         if [[ -L "$f" ]]; then
             local src_name
             src_name="$(basename "$f")"
             rm -f "$f"
-            [[ -f "$HOME_SRC/.config/wal/templates/$src_name" ]] && cp -f "$HOME_SRC/.config/wal/templates/$src_name" "$f"
+            [[ -f "$HOME_SRC/.config/matugen/templates/$src_name" ]] && cp -f "$HOME_SRC/.config/matugen/templates/$src_name" "$f"
         fi
     done
 
@@ -3342,7 +3311,10 @@ _stage_skel_tree() {
     ln -sfn "../../../.cache/wal/pywal.kvconfig" "$skel_cfg/Kvantum/pywal/pywal.kvconfig"
     ln -sfn "../../../.cache/wal/pywal.svg"      "$skel_cfg/Kvantum/pywal/pywal.svg"
     if [[ -f "$skel_qs/scripts/theme/gtk/gtk-pywal.sh" ]]; then
-        _link_rel "$skel_qs/scripts/theme/gtk/gtk-pywal.sh" "$skel_cfg/wal/postrun/gtk-pywal.sh"
+        _link_rel "$skel_qs/scripts/theme/gtk/gtk-pywal.sh" "$skel_cfg/matugen/postrun/gtk-pywal.sh"
+    fi
+    if [[ -f "$skel_qs/scripts/theme/qt/qt6ct-helium-pywal.sh" ]]; then
+        _link_rel "$skel_qs/scripts/theme/qt/qt6ct-helium-pywal.sh" "$skel_cfg/matugen/postrun/qt6ct-helium-pywal.sh"
     fi
     if [[ -f "$skel_qs/scripts/theme/qt/criperto-overrides.qss" ]]; then
         _link_rel "$skel_qs/scripts/theme/qt/criperto-overrides.qss" "$skel_cfg/qt5ct/qss/criperto-overrides.qss"
@@ -3372,7 +3344,7 @@ _deploy_criperto_tree_to_target() {
         fi
     done
 
-    for dir_name in hypr fastfetch kitty Kvantum qt5ct qt6ct gtk-3.0 gtk-4.0 wal; do
+    for dir_name in hypr fastfetch kitty Kvantum qt5ct qt6ct gtk-3.0 gtk-4.0 matugen; do
         if [[ -d "$stage_dir/.config/$dir_name" ]]; then
             _sys_exec "$dst_root" rm -rf "$dst_root/.config/$dir_name"
             _sys_exec "$dst_root" cp -a --no-preserve=ownership \
@@ -3469,8 +3441,7 @@ _deploy_to_existing_users() {
         local cfg
         for cfg in \
             "$u_home/.config/qt5ct/qt5ct.conf" \
-            "$u_home/.config/qt6ct/qt6ct.conf" \
-            "$u_home/.config/wal/backends/pywal-matugen.hook"
+            "$u_home/.config/qt6ct/qt6ct.conf"
         do
             if _sys_exec "$u_home" test -f "$cfg"; then
                 _sys_exec "$u_home" sed -i "s|__HOME__|$u_home|g" "$cfg"
@@ -3685,6 +3656,8 @@ _uninstall_user_tree() {
     _sys_exec "$target_home" rm -rf \
         "$cfg_dir/hypr" \
         "$cfg_dir/cripertoshell" \
+        "$cfg_dir/matugen/postrun/gtk-pywal.sh" \
+        "$cfg_dir/matugen/postrun/qt6ct-helium-pywal.sh" \
         "$cfg_dir/wal/postrun/gtk-pywal.sh" \
         "$cfg_dir/qt5ct/qss/criperto-overrides.qss" \
         "$cfg_dir/qt6ct/qss/criperto-overrides.qss" \
@@ -3711,7 +3684,7 @@ _uninstall_user_tree() {
             _sys_exec "$target_home" rm -rf "$cfg_dir/$base"
         done < <(find "$HOME_SRC/.config" -mindepth 1 -maxdepth 1 -print0)
     else
-        for base in fastfetch kitty Kvantum qt5ct qt6ct gtk-3.0 gtk-4.0 wal xdg-desktop-portal xsettingsd mpv nvim fontconfig; do
+        for base in fastfetch kitty Kvantum qt5ct qt6ct gtk-3.0 gtk-4.0 matugen wal xdg-desktop-portal xsettingsd mpv nvim fontconfig; do
             _sys_exec "$target_home" rm -rf "$cfg_dir/$base"
         done
     fi
@@ -3802,7 +3775,7 @@ _uninstall_skel() {
     done
     _sys_exec "$SKEL_DIR" rmdir "$SKEL_DIR/.config/quickshell" 2>/dev/null || true
 
-    for d in hypr fastfetch kitty Kvantum qt5ct qt6ct gtk-3.0 gtk-4.0 wal xdg-desktop-portal xsettingsd mpv nvim fontconfig; do
+    for d in hypr fastfetch kitty Kvantum qt5ct qt6ct gtk-3.0 gtk-4.0 matugen wal xdg-desktop-portal xsettingsd mpv nvim fontconfig; do
         if _sys_exec "$SKEL_DIR" test -e "$SKEL_DIR/.config/$d"; then
             _sys_exec "$SKEL_DIR" rm -rf "$SKEL_DIR/.config/$d"
             changed=1
@@ -3949,7 +3922,7 @@ phase_uninstall() {
 phase_verify() {
     log_step "Verificación final"
 
-    for cmd in qs hyprctl wal magick jq; do
+    for cmd in qs hyprctl matugen magick jq; do
         if command -v "$cmd" >/dev/null 2>&1; then
             log_ok "Binario disponible: $cmd"
         else
@@ -4001,20 +3974,20 @@ phase_verify() {
         log_warn "Fuente Google Sans no detectada en fc-list (instalar ttf-google-sans vía AUR)"
     fi
 
-    for f in colors colors.json pywal.kvconfig pywal.svg; do
+    for f in colors colors.json matugen_colors.json pywal.kvconfig pywal.svg; do
         if [[ -s "$XDG_CACHE_HOME/wal/$f" ]]; then
-            log_ok "Cache pywal: $f"
+            log_ok "Cache paleta: $f"
         else
             if [[ "$NO_WALLPAPER" -eq 1 || "$CHECK_ONLY" -eq 1 ]]; then
-                log_warn "Cache pywal pendiente: $XDG_CACHE_HOME/wal/$f"
+                log_warn "Cache paleta pendiente: $XDG_CACHE_HOME/wal/$f"
             else
-                log_fail "Falta cache pywal: $XDG_CACHE_HOME/wal/$f"
+                log_fail "Falta cache paleta: $XDG_CACHE_HOME/wal/$f"
             fi
         fi
     done
 
     local broken_after=""
-    for d in "$XDG_CONFIG_HOME/Kvantum" "$XDG_CONFIG_HOME/wal" "$XDG_CONFIG_HOME/gtk-3.0" "$XDG_CONFIG_HOME/gtk-4.0" "$XDG_CONFIG_HOME/qt5ct" "$XDG_CONFIG_HOME/qt6ct" "$HOME/.local/bin"; do
+    for d in "$XDG_CONFIG_HOME/Kvantum" "$XDG_CONFIG_HOME/matugen" "$XDG_CONFIG_HOME/gtk-3.0" "$XDG_CONFIG_HOME/gtk-4.0" "$XDG_CONFIG_HOME/qt5ct" "$XDG_CONFIG_HOME/qt6ct" "$HOME/.local/bin"; do
         [[ -d "$d" ]] || continue
         broken_after+="$(find "$d" -maxdepth 3 -xtype l 2>/dev/null || true)"
     done

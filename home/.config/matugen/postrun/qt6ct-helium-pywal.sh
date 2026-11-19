@@ -1,0 +1,1 @@
+../../quickshell/CripertoShell/scripts/theme/qt/qt6ct-helium-pywal.sh
