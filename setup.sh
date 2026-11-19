@@ -3305,10 +3305,18 @@ _stage_skel_tree() {
         fi
     fi
 
-    # 3) Copiar Hyprland config sin .git
+    # 3) Copiar Hyprland config sin .git ni overrides privados (*.local.lua / user_settings.lua)
     if [[ -d "$hypr_src" ]]; then
         mkdir -p "$skel_cfg/hypr"
-        tar -C "$hypr_src" --exclude='.git' -cf - . | tar -C "$skel_cfg/hypr" --no-same-owner -xf -
+        tar -C "$hypr_src" \
+            --exclude='.git' \
+            --exclude='*.local.lua' \
+            --exclude='./user_settings.lua' \
+            --exclude='./monitors.conf' \
+            --exclude='./workspaces.conf' \
+            --exclude='*.bak*' \
+            --exclude='*.tmp' \
+            -cf - . | tar -C "$skel_cfg/hypr" --no-same-owner -xf -
         if [[ -d "$skel_cfg/hypr/scripts" ]]; then
             find "$skel_cfg/hypr/scripts" -maxdepth 3 -type f -name '*.sh' -exec chmod +x {} + 2>/dev/null || true
         fi
