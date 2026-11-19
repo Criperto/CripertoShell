@@ -19,9 +19,18 @@ REPO_BRANCH="${REPO_BRANCH:-main}"
 XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 XDG_DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 XDG_CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}"
+XDG_STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
+
+CRIPERTO_STATE_DIR="${CRIPERTO_STATE_DIR:-$XDG_STATE_HOME/criperto-os}"
+BASELINE_DIR="$CRIPERTO_STATE_DIR/baseline"
+MANIFEST_FILE="$CRIPERTO_STATE_DIR/manifest.tsv"
+SYSTEM_CHANGES_FILE="$CRIPERTO_STATE_DIR/system-changes.env"
+PREV_GSETTINGS_FILE="$CRIPERTO_STATE_DIR/prev-gsettings.env"
 
 AUTO_YES="${AUTO_YES:-0}"
 CHECK_ONLY="${CHECK_ONLY:-0}"
+UNINSTALL="${UNINSTALL:-0}"
+REMOVE_GTK4_LIVE_CSS="${REMOVE_GTK4_LIVE_CSS:-0}"
 SKIP_PKGS="${SKIP_PKGS:-0}"
 SKIP_CLONE="${SKIP_CLONE:-0}"
 SKIP_SERVICES="${SKIP_SERVICES:-0}"
@@ -84,6 +93,8 @@ Uso: $(basename "$0") [opciones]
 Opciones:
   -y, --yes           Acepta confirmaciones automáticamente
       --check-only    Solo verifica entorno, repos y enlaces (sin modificar archivos)
+      --uninstall     Desinstala CripertoOS restaurando estado previo (sin quitar paquetes generales)
+      --remove-gtk4-live-css Con --uninstall, revierte gtk4-live-css a gtk4 oficial sin preguntar
       --skip-pkgs     Omite instalación de paquetes (paquetes.txt)
       --qs-bin        Usa quickshell precompilado desde repositorios pacman
       --qs-git        Compila aur/quickshell-git desde AUR
@@ -111,6 +122,8 @@ _parse_args() {
         case "$1" in
             -y|--yes)           AUTO_YES=1; shift ;;
             --check-only)       CHECK_ONLY=1; shift ;;
+            --uninstall)        UNINSTALL=1; shift ;;
+            --remove-gtk4-live-css) REMOVE_GTK4_LIVE_CSS=1; shift ;;
             --skip-pkgs)        SKIP_PKGS=1; shift ;;
             --qs-bin)           QS_PKG_MODE="bin"; shift ;;
             --qs-git)           QS_PKG_MODE="git"; shift ;;
@@ -389,9 +402,54 @@ _pacman_conf_add_ignorepkg() {
     ' "$src"
 }
 
+_record_system_change() {
+    local key="$1"
+    local val="${2:-1}"
+    mkdir -p "$CRIPERTO_STATE_DIR"
+    if [[ -f "$SYSTEM_CHANGES_FILE" ]] && grep -qE "^${key}=" "$SYSTEM_CHANGES_FILE"; then
+        return 0
+    fi
+    printf '%s=%s\n' "$key" "$val" >> "$SYSTEM_CHANGES_FILE"
+}
+
+_snapshot_path() {
+    local rel="$1"
+    local abs_path="${2:-$HOME/$rel}"
+    mkdir -p "$CRIPERTO_STATE_DIR" "$BASELINE_DIR"
+    touch "$MANIFEST_FILE"
+
+    if awk -F'\t' -v r="$rel" '$2 == r { found=1; exit } END { exit !found }' "$MANIFEST_FILE"; then
+        return 0
+    fi
+
+    if [[ -e "$abs_path" || -L "$abs_path" ]]; then
+        local bak_dst="$BASELINE_DIR/$rel"
+        mkdir -p "$(dirname "$bak_dst")"
+        rm -rf "$bak_dst"
+        cp -a "$abs_path" "$bak_dst"
+        printf 'RESTORE\t%s\n' "$rel" >> "$MANIFEST_FILE"
+    else
+        printf 'ADDED\t%s\n' "$rel" >> "$MANIFEST_FILE"
+    fi
+}
+
+_snapshot_preinstall_gsettings() {
+    command -v gsettings >/dev/null 2>&1 || return 0
+    [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]] || return 0
+    [[ -s "$PREV_GSETTINGS_FILE" ]] && return 0
+
+    mkdir -p "$CRIPERTO_STATE_DIR"
+    : > "$PREV_GSETTINGS_FILE"
+    local k val
+    for k in gtk-theme icon-theme cursor-theme font-name document-font-name monospace-font-name; do
+        val="$(gsettings get org.gnome.desktop.interface "$k" 2>/dev/null || true)"
+        [[ -n "$val" ]] && printf '%s=%s\n' "$k" "$val" >> "$PREV_GSETTINGS_FILE"
+    done
+}
+
 _ensure_pacman_ignorepkg() {
     local pkg="$1"
-    local conf="${2:-/etc/pacman.conf}"
+    local conf="${2:-${PACMAN_CONF:-/etc/pacman.conf}}"
     if [[ ! -f "$conf" ]]; then
         log_warn "No se encontró $conf; no se pudo configurar IgnorePkg = $pkg"
         return 0
@@ -409,17 +467,62 @@ _ensure_pacman_ignorepkg() {
         install -m644 "$tmp" "$conf"
     fi
     rm -f "$tmp"
+    _record_system_change "ADDED_IGNORE_${pkg//-/_}" "1"
     log_ok "Agregado 'IgnorePkg = $pkg' en $conf para evitar sustituciones de CachyOS"
+}
+
+_pacman_conf_remove_ignorepkg() {
+    local pkg="$1"
+    local conf="${2:-${PACMAN_CONF:-/etc/pacman.conf}}"
+    [[ -f "$conf" ]] || return 0
+    _pacman_conf_has_ignorepkg "$pkg" "$conf" || return 0
+
+    local tmp
+    tmp="$(mktemp)"
+    awk -v pkg="$pkg" '
+        BEGIN { in_opts=0 }
+        /^[[:space:]]*\[options\][[:space:]]*$/ { in_opts=1; print; next }
+        /^[[:space:]]*\[[^]]+\][[:space:]]*$/ { in_opts=0; print; next }
+        in_opts && /^[[:space:]]*IgnorePkg[[:space:]]*=/ {
+            line = $0
+            comment = ""
+            if (match(line, /[[:space:]]*#.*$/)) {
+                comment = substr(line, RSTART)
+                line = substr(line, 1, RSTART - 1)
+            }
+            sub(/^[[:space:]]*IgnorePkg[[:space:]]*=[[:space:]]*/, "", line)
+            n = split(line, arr, /[[:space:]]+/)
+            kept = ""
+            for (i = 1; i <= n; i++) {
+                if (arr[i] != "" && arr[i] != pkg) {
+                    kept = (kept == "" ? arr[i] : kept " " arr[i])
+                }
+            }
+            if (kept != "") {
+                print "IgnorePkg   = " kept comment
+            }
+            next
+        }
+        { print }
+    ' "$conf" > "$tmp"
+
+    if [[ "$conf" == "/etc/pacman.conf" ]]; then
+        _sudo install -m644 "$tmp" "$conf"
+    else
+        install -m644 "$tmp" "$conf"
+    fi
+    rm -f "$tmp"
+    log_ok "Quitado '$pkg' de IgnorePkg en $conf"
 }
 
 _pacman_conf_has_repo() {
     local repo_name="$1"
-    local conf="${2:-/etc/pacman.conf}"
+    local conf="${2:-${PACMAN_CONF:-/etc/pacman.conf}}"
     [[ -f "$conf" ]] && grep -qE "^[[:space:]]*\\[$repo_name\\][[:space:]]*$" "$conf"
 }
 
 _ensure_pacman_saneaspect_repo() {
-    local conf="${1:-/etc/pacman.conf}"
+    local conf="${1:-${PACMAN_CONF:-/etc/pacman.conf}}"
     if [[ ! -f "$conf" ]]; then
         log_fail "No se encontró $conf"
         return 1
@@ -446,7 +549,38 @@ _ensure_pacman_saneaspect_repo() {
         install -m644 "$tmp" "$conf"
     fi
     rm -f "$tmp"
+    _record_system_change "ADDED_SANEASPECT" "1"
     log_ok "Repositorio [saneaspect] agregado en $conf"
+}
+
+_remove_pacman_saneaspect_repo() {
+    local conf="${1:-${PACMAN_CONF:-/etc/pacman.conf}}"
+    [[ -f "$conf" ]] || return 0
+    _pacman_conf_has_repo "saneaspect" "$conf" || return 0
+
+    local tmp
+    tmp="$(mktemp)"
+    awk '
+        BEGIN { skip=0; in_sa=0 }
+        /^[[:space:]]*# >>> gtk4-live-css \(saneaspect\)/ { skip=1; next }
+        skip && /^[[:space:]]*# <<< gtk4-live-css \(saneaspect\)/ { skip=0; next }
+        skip { next }
+        /^[[:space:]]*\[saneaspect\][[:space:]]*$/ { in_sa=1; next }
+        in_sa && /^[[:space:]]*\[/ { in_sa=0 }
+        in_sa { next }
+        { print }
+    ' "$conf" > "$tmp"
+
+    # Eliminar líneas en blanco sobrantes al final
+    sed -i -e :a -e '/^\n*$/{$d;N;ba' -e '}' "$tmp" 2>/dev/null || true
+
+    if [[ "$conf" == "/etc/pacman.conf" ]]; then
+        _sudo install -m644 "$tmp" "$conf"
+    else
+        install -m644 "$tmp" "$conf"
+    fi
+    rm -f "$tmp"
+    log_ok "Repositorio [saneaspect] removido de $conf"
 }
 
 _show_gtk4_live_css_info() {
@@ -988,6 +1122,113 @@ _find_local_repo_fallback() {
     return 1
 }
 
+_extract_cripertoshell_only() {
+    local src_root="$1"
+    local qs_root="$2"
+    local src_shell=""
+
+    if [[ -f "$src_root/CripertoShell/shell.qml" ]]; then
+        src_shell="$src_root/CripertoShell"
+    elif [[ -f "$src_root/shell.qml" ]]; then
+        src_shell="$src_root"
+    else
+        return 1
+    fi
+
+    local stage_qs="${qs_root}.staging.$$"
+    rm -rf "$stage_qs"
+    mkdir -p "$stage_qs/CripertoShell"
+    tar -C "$src_shell" --exclude='.git' -cf - . | tar -C "$stage_qs/CripertoShell" --no-same-owner -xf -
+
+    mkdir -p "$qs_root"
+    # Limpiar cualquier archivo raíz ajeno a CripertoShell (AGENTS.md, test/, LICENSE, Designs/, .git, etc.)
+    (
+        shopt -s dotglob nullglob
+        for item in "$qs_root/"*; do
+            local base
+            base="$(basename "$item")"
+            [[ "$base" == "CripertoShell" ]] && continue
+            rm -rf "$item"
+        done
+    )
+    rm -rf "$qs_root/CripertoShell"
+    mv "$stage_qs/CripertoShell" "$qs_root/CripertoShell"
+    rm -rf "$stage_qs"
+    return 0
+}
+
+_deploy_quickshell_clean() {
+    local url="$1"
+    local dest="$2"
+    local local_fallback=""
+    local_fallback="$(_find_local_repo_fallback "quickshell" || true)"
+
+    # Proteger workspace de desarrollo cuando ~/.config/quickshell ya es un repo Git
+    if [[ -d "$dest/.git" ]]; then
+        if [[ "$SKIP_CLONE" -eq 1 ]]; then
+            log_info "Quickshell-config (.git dev) omitido por --skip-clone"
+            return 0
+        fi
+        if [[ -n "$(git -C "$dest" status --porcelain 2>/dev/null || true)" ]]; then
+            log_warn "Quickshell-config tiene cambios locales sin commitear en $dest; se conserva tal cual (sin overwrite)."
+            return 0
+        fi
+        log_info "Actualizando Quickshell-config dev ($dest) desde origin/$REPO_BRANCH..."
+        if GIT_TERMINAL_PROMPT=0 git -C "$dest" pull --ff-only origin "$REPO_BRANCH" 2>/dev/null; then
+            log_ok "Quickshell-config actualizado"
+        else
+            log_warn "No se pudo hacer pull fast-forward en $dest; se conserva estado actual."
+        fi
+        return 0
+    fi
+
+    _snapshot_path ".config/quickshell" "$dest"
+
+    if [[ "$SKIP_CLONE" -eq 1 ]]; then
+        if [[ -n "$local_fallback" ]] && _extract_cripertoshell_only "$local_fallback" "$dest"; then
+            log_ok "CripertoShell instalado limpio desde copia local ($local_fallback)"
+        elif [[ -f "$dest/CripertoShell/shell.qml" ]]; then
+            log_info "Quickshell-config omitido por --skip-clone"
+        else
+            log_fail "No se encontró CripertoShell local con --skip-clone"
+            return 1
+        fi
+        return 0
+    fi
+
+    local repo_cache="$XDG_CACHE_HOME/criperto-repos/Quickshell-config"
+    local fetched=0
+    if command -v git >/dev/null 2>&1; then
+        mkdir -p "$(dirname "$repo_cache")"
+        if [[ -d "$repo_cache/.git" ]]; then
+            log_info "Actualizando caché Quickshell-config ($repo_cache)..."
+            if GIT_TERMINAL_PROMPT=0 git -C "$repo_cache" pull --ff-only origin "$REPO_BRANCH" 2>/dev/null; then
+                fetched=1
+            fi
+        fi
+        if [[ "$fetched" -eq 0 ]]; then
+            rm -rf "$repo_cache"
+            log_info "Clonando Quickshell-config ($url) en caché para extraer solo CripertoShell/..."
+            if GIT_TERMINAL_PROMPT=0 git clone --depth=1 --branch "$REPO_BRANCH" "$url" "$repo_cache" 2>/dev/null; then
+                fetched=1
+            fi
+        fi
+    fi
+
+    if [[ "$fetched" -eq 1 ]] && _extract_cripertoshell_only "$repo_cache" "$dest"; then
+        log_ok "CripertoShell desplegado limpio en $dest/CripertoShell (sin AGENTS.md, test/ ni archivos de desarrollo)"
+        return 0
+    fi
+
+    if [[ -n "$local_fallback" ]] && _extract_cripertoshell_only "$local_fallback" "$dest"; then
+        log_warn "No se pudo clonar Quickshell-config desde GitHub; desplegado CripertoShell limpio desde fallback local"
+        return 0
+    fi
+
+    log_fail "No se pudo clonar Quickshell-config desde GitHub ni desplegar CripertoShell"
+    return 1
+}
+
 _sync_repo() {
     local url="$1"
     local dest="$2"
@@ -998,6 +1239,7 @@ _sync_repo() {
 
     if [[ "$SKIP_CLONE" -eq 1 ]]; then
         if [[ ! -d "$dest" && -n "$local_fallback" ]]; then
+            _snapshot_path ".config/$name" "$dest"
             mkdir -p "$(dirname "$dest")"
             cp -a "$local_fallback" "$dest"
             log_ok "$label instalado desde copia local incluida ($local_fallback)"
@@ -1020,6 +1262,8 @@ _sync_repo() {
         fi
         return 0
     fi
+
+    _snapshot_path ".config/$name" "$dest"
 
     mkdir -p "$(dirname "$dest")"
     local tmp_clone="${dest}.cloning.$$"
@@ -1058,11 +1302,11 @@ phase_repos() {
     if [[ "$SKIP_CLONE" -eq 1 ]]; then
         log_step "Fase 2: Repositorios (omitido por --skip-clone, verificando fallback local)"
     else
-        log_step "Fase 2: Sincronización de Quickshell-config y Hyprland-config"
+        log_step "Fase 2: Sincronización de CripertoShell y Hyprland-config"
     fi
 
-    _sync_repo "$QUICKSHELL_REPO" "$XDG_CONFIG_HOME/quickshell" "Quickshell-config" "quickshell"
-    _sync_repo "$HYPRLAND_REPO"   "$XDG_CONFIG_HOME/hypr"       "Hyprland-config"   "hypr"
+    _deploy_quickshell_clean "$QUICKSHELL_REPO" "$XDG_CONFIG_HOME/quickshell"
+    _sync_repo "$HYPRLAND_REPO" "$XDG_CONFIG_HOME/hypr" "Hyprland-config" "hypr"
 }
 
 # ── Fase 2b: Autodetección de monitores, workspaces y teclado para Hyprland ───
@@ -1937,6 +2181,31 @@ phase_dotfiles() {
 
     mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$HOME/.local/bin"
 
+    # Registrar estado previo único en baseline/ + manifest.tsv para --uninstall reversible
+    (
+        shopt -s dotglob nullglob
+        for item in "$HOME_SRC/.config/"*; do
+            local base
+            base="$(basename "$item")"
+            [[ "$base" == "quickshell" || "$base" == "hypr" ]] && continue
+            _snapshot_path ".config/$base" "$XDG_CONFIG_HOME/$base"
+        done
+        if [[ -d "$HOME_SRC/.local/bin" ]]; then
+            for item in "$HOME_SRC/.local/bin/"*; do
+                local bname
+                bname="$(basename "$item")"
+                _snapshot_path ".local/bin/$bname" "$HOME/.local/bin/$bname"
+            done
+        fi
+    )
+    _snapshot_path ".config/cripertoshell" "$XDG_CONFIG_HOME/cripertoshell"
+    _snapshot_path ".gtkrc-2.0" "$HOME/.gtkrc-2.0"
+    _snapshot_path ".local/share/themes/CripertoGTK" "$XDG_DATA_HOME/themes/CripertoGTK"
+    _snapshot_path ".local/share/themes/CripertoBridge" "$XDG_DATA_HOME/themes/CripertoBridge"
+    for cli in qs-helper qs-reload qs-slurp; do
+        _snapshot_path ".local/bin/$cli" "$HOME/.local/bin/$cli"
+    done
+
     # Respaldar dotfiles críticos si ya existen y no son symlinks del instalador
     local backup_dir="$HOME/.config-backup-$(date +%Y%m%d_%H%M%S)"
     local backed_up=0
@@ -2582,6 +2851,7 @@ phase_themes() {
 
     # Aplicar gsettings si hay sesión D-Bus activa
     if command -v gsettings >/dev/null 2>&1 && [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
+        _snapshot_preinstall_gsettings
         gsettings set org.gnome.desktop.interface gtk-theme "CripertoGTK" 2>/dev/null || true
         gsettings set org.gnome.desktop.interface icon-theme "WhiteSur-dark" 2>/dev/null || true
         gsettings set org.gnome.desktop.interface cursor-theme "Adwaita" 2>/dev/null || true
@@ -3263,9 +3533,407 @@ phase_raiz() {
         while IFS= read -r -d '' f; do
             local rel="${f#"$RAIZ_SRC/"}"
             [[ "$rel" == ".gitkeep" ]] && continue
+            _snapshot_path "_raiz/$rel" "/$rel"
             _sudo install -Dm644 "$f" "/$rel"
             log_ok "Instalado /$rel"
         done < <(find "$RAIZ_SRC" -type f -print0)
+    fi
+}
+
+# ── Modo Desinstalación (--uninstall) ─────────────────────────────────────────
+_stop_quickshell_processes() {
+    if [[ "${SKIP_KILL_QS:-0}" -eq 1 ]]; then
+        return 0
+    fi
+    local cur_user
+    cur_user="$(id -un)"
+    if command -v pkill >/dev/null 2>&1; then
+        pkill -u "$cur_user" -x quickshell 2>/dev/null || true
+        pkill -u "$cur_user" -x ".quickshell-wrapped" 2>/dev/null || true
+    fi
+}
+
+_uninstall_gtk4_live_css() {
+    local conf="${PACMAN_CONF:-/etc/pacman.conf}"
+    local has_pkg=0 has_repo=0
+    if command -v pacman >/dev/null 2>&1 && pacman -Qq gtk4-live-css >/dev/null 2>&1; then
+        has_pkg=1
+    fi
+    if _pacman_conf_has_repo "saneaspect" "$conf"; then
+        has_repo=1
+    fi
+    if [[ "$has_pkg" -eq 0 && "$has_repo" -eq 0 ]]; then
+        return 0
+    fi
+
+    printf "\n${C_BLU}==> Opcional: Parche GTK4 (gtk4-live-css)${C_RST}\n"
+    printf "  • Detectado gtk4-live-css / repositorio [saneaspect] en %s.\n" "$conf"
+    printf "  • Si lo desinstalás, se quitará [saneaspect] y se reinstalará el paquete oficial 'gtk4'\n"
+    printf "    (no se desinstalará ningún otro paquete del sistema).\n"
+
+    local do_remove=0
+    if [[ "$REMOVE_GTK4_LIVE_CSS" -eq 1 ]]; then
+        do_remove=1
+    elif [[ "$AUTO_YES" -eq 1 ]]; then
+        log_info "Parche gtk4-live-css conservado en modo -y (pasá --remove-gtk4-live-css para revertirlo a gtk4 oficial)"
+        return 0
+    elif confirm "¿Quitar el parche gtk4-live-css, remover [saneaspect] y volver al paquete oficial 'gtk4'?" "N"; then
+        do_remove=1
+    else
+        log_info "Parche gtk4-live-css conservado por elección del usuario"
+        return 0
+    fi
+
+    if [[ "$do_remove" -eq 1 ]]; then
+        _remove_pacman_saneaspect_repo "$conf"
+        if [[ "$has_pkg" -eq 1 ]] && command -v pacman >/dev/null 2>&1; then
+            log_info "Reinstalando 'gtk4' oficial para reemplazar 'gtk4-live-css'..."
+            if _sudo pacman -Syu --noconfirm --ask=4 gtk4; then
+                log_ok "Paquete 'gtk4' oficial restaurado"
+            else
+                log_warn "No se pudo reinstalar 'gtk4' automáticamente; podés hacerlo luego con: sudo pacman -S gtk4"
+            fi
+        fi
+    fi
+}
+
+_uninstall_restore_gsettings() {
+    local gs_file="$1"
+    command -v gsettings >/dev/null 2>&1 || return 0
+    [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]] || return 0
+
+    if [[ -s "$gs_file" ]]; then
+        local line k v
+        while IFS= read -r line; do
+            [[ -n "$line" && "$line" == *=* ]] || continue
+            k="${line%%=*}"
+            v="${line#*=}"
+            gsettings set org.gnome.desktop.interface "$k" "$v" 2>/dev/null || true
+        done < "$gs_file"
+        log_ok "Preferencias previas de gsettings restauradas"
+        return 0
+    fi
+
+    # Fallback sin prev-gsettings.env: resetear solo valores puestos por CripertoOS
+    local cur
+    cur="$(gsettings get org.gnome.desktop.interface gtk-theme 2>/dev/null || true)"
+    [[ "$cur" == *"CripertoGTK"* || "$cur" == *"CripertoBridge"* ]] && gsettings reset org.gnome.desktop.interface gtk-theme 2>/dev/null || true
+
+    cur="$(gsettings get org.gnome.desktop.interface icon-theme 2>/dev/null || true)"
+    [[ "$cur" == "'WhiteSur-dark'" ]] && gsettings reset org.gnome.desktop.interface icon-theme 2>/dev/null || true
+
+    cur="$(gsettings get org.gnome.desktop.interface font-name 2>/dev/null || true)"
+    [[ "$cur" == "'Google Sans 12'" ]] && gsettings reset org.gnome.desktop.interface font-name 2>/dev/null || true
+
+    cur="$(gsettings get org.gnome.desktop.interface document-font-name 2>/dev/null || true)"
+    [[ "$cur" == "'Google Sans 12'" ]] && gsettings reset org.gnome.desktop.interface document-font-name 2>/dev/null || true
+
+    cur="$(gsettings get org.gnome.desktop.interface monospace-font-name 2>/dev/null || true)"
+    [[ "$cur" == "'Google Sans Code 12'" ]] && gsettings reset org.gnome.desktop.interface monospace-font-name 2>/dev/null || true
+}
+
+_uninstall_user_tree() {
+    local target_home="$1"
+    local is_primary="${2:-0}"
+    local target_uid="${3:-}"
+    local target_gid="${4:-}"
+
+    local cfg_dir data_dir cache_dir state_dir
+    if [[ "$is_primary" -eq 1 ]]; then
+        cfg_dir="$XDG_CONFIG_HOME"
+        data_dir="$XDG_DATA_HOME"
+        cache_dir="$XDG_CACHE_HOME"
+        state_dir="$CRIPERTO_STATE_DIR"
+    else
+        cfg_dir="$target_home/.config"
+        data_dir="$target_home/.local/share"
+        cache_dir="$target_home/.cache"
+        state_dir="$target_home/.local/state/criperto-os"
+    fi
+
+    local baseline_dir="$state_dir/baseline"
+    local manifest_file="$state_dir/manifest.tsv"
+    local qs_root="$cfg_dir/quickshell"
+    local skip_quickshell=0
+
+    # Seguridad dev: si hay .git en ~/.config/quickshell sin manifest.tsv, no borrar sin confirmación extra
+    if [[ "$is_primary" -eq 1 && -d "$qs_root/.git" && ! -f "$manifest_file" ]]; then
+        if ! confirm "$qs_root contiene un repo .git (posible workspace de desarrollo) y no tiene manifest. ¿Eliminar $qs_root de todas formas?" "N"; then
+            log_info "Se conserva $qs_root (.git dev)"
+            skip_quickshell=1
+        fi
+    fi
+
+    # 1) Borrar todos los artefactos/enlaces/temas/rembg creados por CripertoOS ANTES de restaurar backups
+    if [[ "$skip_quickshell" -eq 0 ]]; then
+        if _sys_exec "$target_home" test -d "$qs_root/.git"; then
+            _sys_exec "$target_home" rm -rf "$qs_root"
+        else
+            _sys_exec "$target_home" rm -rf "$qs_root/CripertoShell"
+            _sys_exec "$target_home" rmdir "$qs_root" 2>/dev/null || true
+        fi
+    fi
+
+    _sys_exec "$target_home" rm -rf \
+        "$cfg_dir/hypr" \
+        "$cfg_dir/cripertoshell" \
+        "$cfg_dir/wal/postrun/gtk-pywal.sh" \
+        "$cfg_dir/qt5ct/qss/criperto-overrides.qss" \
+        "$cfg_dir/qt6ct/qss/criperto-overrides.qss" \
+        "$cfg_dir/Kvantum/pywal" \
+        "$data_dir/themes/CripertoGTK" \
+        "$data_dir/themes/CripertoBridge" \
+        "$data_dir/quickshell/rembg_venv" \
+        "$target_home/.local/bin/qs-helper" \
+        "$target_home/.local/bin/qs-reload" \
+        "$target_home/.local/bin/qs-slurp" \
+        "$cache_dir/rembg_models" \
+        "$cache_dir/qs-wallpaper" \
+        "$cache_dir/wal" \
+        "$cache_dir/paru-aur" \
+        "$cache_dir/criperto-repos"
+    _sys_exec "$target_home" find "$cache_dir" -maxdepth 1 -name 'rembg*' -exec rm -rf {} + 2>/dev/null || true
+
+    # Limpiar dotfiles de OS/home (luego el paso 2 restaura cualquier preexistente desde baseline/backup)
+    if [[ -d "$HOME_SRC/.config" ]]; then
+        local item base
+        while IFS= read -r -d '' item; do
+            base="$(basename "$item")"
+            [[ "$base" == "quickshell" || "$base" == "hypr" ]] && continue
+            _sys_exec "$target_home" rm -rf "$cfg_dir/$base"
+        done < <(find "$HOME_SRC/.config" -mindepth 1 -maxdepth 1 -print0)
+    else
+        for base in fastfetch kitty Kvantum qt5ct qt6ct gtk-3.0 gtk-4.0 wal xdg-desktop-portal xsettingsd mpv nvim fontconfig; do
+            _sys_exec "$target_home" rm -rf "$cfg_dir/$base"
+        done
+    fi
+    _sys_exec "$target_home" rm -f "$target_home/.gtkrc-2.0"
+
+    # 2) Restaurar estado previo real
+    if [[ -f "$manifest_file" ]]; then
+        local kind rel dst src
+        while IFS=$'\t' read -r kind rel; do
+            [[ -n "$kind" && -n "$rel" ]] || continue
+            [[ "$rel" == _raiz/* ]] && continue
+            if [[ "$skip_quickshell" -eq 1 && "$rel" == ".config/quickshell" ]]; then
+                continue
+            fi
+            dst="$target_home/$rel"
+            if [[ "$is_primary" -eq 1 ]]; then
+                case "$rel" in
+                    .config/*)       dst="$cfg_dir/${rel#.config/}" ;;
+                    .local/share/*)  dst="$data_dir/${rel#.local/share/}" ;;
+                esac
+            fi
+            if [[ "$kind" == "RESTORE" ]]; then
+                src="$baseline_dir/$rel"
+                if [[ -e "$src" || -L "$src" ]]; then
+                    _sys_exec "$target_home" rm -rf "$dst"
+                    _sys_exec "$target_home" mkdir -p "$(dirname "$dst")"
+                    _sys_exec "$target_home" cp -a --no-preserve=ownership "$src" "$dst"
+                    if [[ -n "$target_uid" && -n "$target_gid" && "$EUID" -eq 0 ]]; then
+                        chown -R "$target_uid:$target_gid" "$dst"
+                    elif [[ -n "$target_uid" && -n "$target_gid" && ! -w "$target_home" ]]; then
+                        _sudo chown -R "$target_uid:$target_gid" "$dst"
+                    fi
+                fi
+            elif [[ "$kind" == "ADDED" ]]; then
+                _sys_exec "$target_home" rm -rf "$dst"
+            fi
+        done < "$manifest_file"
+        log_ok "Estado previo restaurado desde baseline en $target_home"
+    else
+        # Compatibilidad fallback con instalaciones previas sin manifest.tsv
+        local oldest_bak=""
+        oldest_bak="$(find "$target_home" -maxdepth 1 -type d -name '.config-backup-*' 2>/dev/null | sort | head -n1 || true)"
+        if [[ -n "$oldest_bak" && -d "$oldest_bak/.config" ]]; then
+            local bitem bname
+            while IFS= read -r -d '' bitem; do
+                bname="$(basename "$bitem")"
+                _sys_exec "$target_home" rm -rf "$cfg_dir/$bname"
+                _sys_exec "$target_home" cp -a --no-preserve=ownership "$bitem" "$cfg_dir/$bname"
+            done < <(find "$oldest_bak/.config" -mindepth 1 -maxdepth 1 -print0)
+            log_ok "Restaurado respaldo previo desde $oldest_bak"
+        fi
+        if [[ "$skip_quickshell" -eq 0 ]]; then
+            local qs_bak
+            qs_bak="$(find "$cfg_dir" -maxdepth 1 -name 'quickshell.bak.*' 2>/dev/null | sort | head -n1 || true)"
+            if [[ -n "$qs_bak" ]]; then
+                _sys_exec "$target_home" rm -rf "$qs_root"
+                _sys_exec "$target_home" mv "$qs_bak" "$qs_root"
+                log_ok "Restaurado $qs_bak -> $qs_root"
+            fi
+        fi
+        local hypr_bak
+        hypr_bak="$(find "$cfg_dir" -maxdepth 1 -name 'hypr.bak.*' 2>/dev/null | sort | head -n1 || true)"
+        if [[ -n "$hypr_bak" ]]; then
+            _sys_exec "$target_home" rm -rf "$cfg_dir/hypr"
+            _sys_exec "$target_home" mv "$hypr_bak" "$cfg_dir/hypr"
+            log_ok "Restaurado $hypr_bak -> $cfg_dir/hypr"
+        fi
+    fi
+
+    if [[ "$is_primary" -eq 1 ]]; then
+        _uninstall_restore_gsettings "$state_dir/prev-gsettings.env"
+    fi
+
+    # Limpiar carpetas contenedoras si quedaron vacías
+    _sys_exec "$target_home" rmdir "$data_dir/quickshell" "$data_dir/themes" "$target_home/.local/bin" 2>/dev/null || true
+    _sys_exec "$target_home" rm -rf "$state_dir"
+    _sys_exec "$target_home" rmdir "$target_home/.local/state" 2>/dev/null || true
+}
+
+_uninstall_skel() {
+    [[ -d "$SKEL_DIR" ]] || return 0
+    local changed=0
+    for d in CripertoShell; do
+        if _sys_exec "$SKEL_DIR" test -e "$SKEL_DIR/.config/quickshell/$d"; then
+            _sys_exec "$SKEL_DIR" rm -rf "$SKEL_DIR/.config/quickshell/$d"
+            changed=1
+        fi
+    done
+    _sys_exec "$SKEL_DIR" rmdir "$SKEL_DIR/.config/quickshell" 2>/dev/null || true
+
+    for d in hypr fastfetch kitty Kvantum qt5ct qt6ct gtk-3.0 gtk-4.0 wal xdg-desktop-portal xsettingsd mpv nvim fontconfig; do
+        if _sys_exec "$SKEL_DIR" test -e "$SKEL_DIR/.config/$d"; then
+            _sys_exec "$SKEL_DIR" rm -rf "$SKEL_DIR/.config/$d"
+            changed=1
+        fi
+    done
+    for theme in CripertoGTK CripertoBridge; do
+        if _sys_exec "$SKEL_DIR" test -e "$SKEL_DIR/.local/share/themes/$theme"; then
+            _sys_exec "$SKEL_DIR" rm -rf "$SKEL_DIR/.local/share/themes/$theme"
+            changed=1
+        fi
+    done
+    for cli in qs-helper qs-reload qs-slurp; do
+        if _sys_exec "$SKEL_DIR" test -e "$SKEL_DIR/.local/bin/$cli" || _sys_exec "$SKEL_DIR" test -L "$SKEL_DIR/.local/bin/$cli"; then
+            _sys_exec "$SKEL_DIR" rm -f "$SKEL_DIR/.local/bin/$cli"
+            changed=1
+        fi
+    done
+    if _sys_exec "$SKEL_DIR" test -f "$SKEL_DIR/.gtkrc-2.0" && _sys_exec "$SKEL_DIR" grep -q 'Google Sans' "$SKEL_DIR/.gtkrc-2.0" 2>/dev/null; then
+        _sys_exec "$SKEL_DIR" rm -f "$SKEL_DIR/.gtkrc-2.0"
+        changed=1
+    fi
+    _sys_exec "$SKEL_DIR" rmdir "$SKEL_DIR/.local/share/themes" "$SKEL_DIR/.local/share" "$SKEL_DIR/.local/bin" "$SKEL_DIR/.local" "$SKEL_DIR/.config" 2>/dev/null || true
+    [[ "$changed" -eq 1 ]] && log_ok "Plantilla CripertoOS removida de $SKEL_DIR"
+}
+
+_uninstall_system_layer() {
+    local conf="${PACMAN_CONF:-/etc/pacman.conf}"
+
+    # 1) Revertir IgnorePkg = noctalia-qs si nosotros lo añadimos
+    if [[ -f "$SYSTEM_CHANGES_FILE" ]] && grep -q '^ADDED_IGNORE_noctalia_qs=1' "$SYSTEM_CHANGES_FILE"; then
+        _pacman_conf_remove_ignorepkg "noctalia-qs" "$conf"
+    fi
+
+    # 2) Restaurar o remover archivos copiados con --with-raiz
+    if [[ -f "$MANIFEST_FILE" ]]; then
+        local kind rel orig bak
+        while IFS=$'\t' read -r kind rel; do
+            [[ "$rel" == _raiz/* ]] || continue
+            orig="/${rel#_raiz/}"
+            if [[ "$kind" == "RESTORE" ]]; then
+                bak="$BASELINE_DIR/$rel"
+                if [[ -e "$bak" ]]; then
+                    _sudo install -Dm644 "$bak" "$orig"
+                    log_ok "Restaurado $orig"
+                fi
+            elif [[ "$kind" == "ADDED" ]]; then
+                _sudo rm -f "$orig"
+                log_ok "Removido $orig"
+            fi
+        done < "$MANIFEST_FILE"
+    fi
+
+    # 3) Remover binarios compartidos, wallpaper global, hook de pacman y backends matugen
+    local f
+    for f in qs-helper qs-reload qs-slurp criperto-user-init; do
+        if _sys_exec "$SYS_LOCAL_BIN" test -e "$SYS_LOCAL_BIN/$f" || _sys_exec "$SYS_LOCAL_BIN" test -L "$SYS_LOCAL_BIN/$f"; then
+            _sys_exec "$SYS_LOCAL_BIN" rm -f "$SYS_LOCAL_BIN/$f"
+            log_ok "Removido $SYS_LOCAL_BIN/$f"
+        fi
+    done
+
+    if _sys_exec "$SYS_WALL_DIR" test -d "$SYS_WALL_DIR"; then
+        _sys_exec "$SYS_WALL_DIR" rm -rf "$SYS_WALL_DIR"
+        log_ok "Removido $SYS_WALL_DIR"
+    fi
+
+    local pywal_hook="${PYWAL_HOOK_PATH:-/etc/pacman.d/hooks/pywal-matugen.hook}"
+    if [[ -f "$pywal_hook" ]]; then
+        _sys_exec "$pywal_hook" rm -f "$pywal_hook"
+        log_ok "Removido $pywal_hook"
+    fi
+
+    local py_backends
+    local py_glob_root="${PYWAL_SITE_ROOT:-/usr/lib}"
+    for py_backends in "$py_glob_root"/python3.*/site-packages/pywal/backends; do
+        [[ -d "$py_backends" ]] || continue
+        if [[ -f "$py_backends/matugen.py" || -f "$py_backends/matugenlight.py" ]]; then
+            _sys_exec "$py_backends" rm -f "$py_backends/matugen.py" "$py_backends/matugenlight.py" \
+                "$py_backends/__pycache__/matugen."*.pyc "$py_backends/__pycache__/matugenlight."*.pyc
+            log_ok "Backends matugen removidos de $py_backends"
+        fi
+    done
+
+    # 4) Limpiar /etc/skel
+    _uninstall_skel
+
+    # 5) Ofrecer limpiar también otros usuarios inicializados
+    local passwd_file="${PASSWD_FILE:-/etc/passwd}"
+    if [[ -r "$passwd_file" ]]; then
+        local cur_user
+        cur_user="$(id -un)"
+        local -a other_entries=()
+        local -a other_names=()
+        local u_name u_pass u_uid u_gid u_gecos u_home u_shell
+        while IFS=: read -r u_name u_pass u_uid u_gid u_gecos u_home u_shell; do
+            [[ -z "$u_name" || "$u_name" == "$cur_user" || "$u_name" == "nobody" ]] && continue
+            [[ "$u_home" == "$HOME" ]] && continue
+            [[ "$u_uid" =~ ^[0-9]+$ ]] || continue
+            (( u_uid >= 1000 && u_uid < 65000 )) || continue
+            [[ -f "$u_home/.local/state/criperto-os/initialized" || -d "$u_home/.config/quickshell/CripertoShell" ]] || continue
+            other_entries+=("$u_name:$u_uid:$u_gid:$u_home")
+            other_names+=("$u_name ($u_home)")
+        done < "$passwd_file"
+
+        if [[ "${#other_entries[@]}" -gt 0 ]]; then
+            printf "  Otros usuarios con CripertoOS detectado: %s\n" "${other_names[*]}"
+            if confirm "¿Desinstalar CripertoOS también de estos usuarios?" "Y"; then
+                local entry
+                for entry in "${other_entries[@]}"; do
+                    IFS=: read -r u_name u_uid u_gid u_home <<< "$entry"
+                    _uninstall_user_tree "$u_home" 0 "$u_uid" "$u_gid"
+                    log_ok "CripertoOS removido de usuario '$u_name'"
+                done
+            fi
+        fi
+    fi
+}
+
+phase_uninstall() {
+    log_step "Desinstalación de CripertoOS (conservando paquetes instalados)"
+    printf "  • Restaurará dotfiles y configuraciones previas si existían respaldos.\n"
+    printf "  • Eliminará CripertoShell, Hyprland-config, temas, symlinks, caché y rembg.\n"
+    printf "  • NO desinstalará paquetes generales (hyprland, quickshell, kitty, etc.).\n"
+
+    if ! confirm "¿Confirmás desinstalar CripertoOS ahora?" "N"; then
+        log_info "Desinstalación cancelada."
+        return 0
+    fi
+
+    _stop_quickshell_processes
+    _uninstall_gtk4_live_css
+    _uninstall_system_layer
+    _uninstall_user_tree "$HOME" 1
+
+    log_ok "Desinstalación completada. Todos tus paquetes se conservaron."
+    if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] && command -v hyprctl >/dev/null 2>&1; then
+        if confirm "¿Cerrar la sesión actual de Hyprland para volver al gestor de sesión?" "Y"; then
+            hyprctl dispatch exit >/dev/null 2>&1 || true
+        fi
     fi
 }
 
@@ -3398,6 +4066,10 @@ _prompt_hyprland_session_restart() {
 
 # ── Flujo principal ───────────────────────────────────────────────────────────
 main() {
+    if [[ "$UNINSTALL" -eq 1 ]]; then
+        phase_uninstall
+        exit $?
+    fi
     if [[ "$CHECK_ONLY" -eq 1 ]]; then
         phase_verify
         exit $?
