@@ -151,6 +151,8 @@ _tui_init_i18n() {
         [off_label]="OMITIDO"
         [decstbm_yes]="Fijo (DECSTBM)"
         [decstbm_no]="Scroll estándar"
+        [dry_notice]="MODO SIMULACIÓN (--test): ningún archivo, paquete o servicio será modificado."
+        [dry_done]="Simulación finalizada: cero cambios aplicados al sistema."
     )
 
     _TUI_EN=(
@@ -246,6 +248,8 @@ _tui_init_i18n() {
         [off_label]="SKIPPED"
         [decstbm_yes]="Sticky (DECSTBM)"
         [decstbm_no]="Standard scroll"
+        [dry_notice]="SIMULATION MODE (--test): no files, packages, or services will be modified."
+        [dry_done]="Simulation complete: zero changes applied to your system."
     )
 }
 
@@ -504,6 +508,9 @@ _tui_draw_topbar() {
     fi
     local brand="CRIPERTOSHELL"
     local beta=" $(_t beta) "
+    if [[ "${TEST_MODE:-0}" -eq 1 ]]; then
+        beta=" $(_t beta)│TEST "
+    fi
     local lhint="$(_t lang_hint): "
     local fill=$(( bw - 15 - ${#brand} - ${#beta} - ${#lhint} ))
     [[ "$fill" -lt 1 ]] && fill=1
@@ -935,6 +942,9 @@ _tui_screen_confirm_install() {
         r=$((r + 1))
 
         local -a rows=()
+        if [[ "${TEST_MODE:-0}" -eq 1 ]]; then
+            rows+=("ℹ $(_t dry_notice)")
+        fi
         local pkgs_txt=""
         if [[ "$SKIP_PKGS" -eq 1 || "$TUI_OPT_INSTALL_PKGS" -eq 0 ]]; then
             pkgs_txt="$(_t off_label)"
@@ -1556,6 +1566,12 @@ _tui_screen_uninstall() {
         r=$((r + 1))
 
         local info
+        if [[ "${TEST_MODE:-0}" -eq 1 ]]; then
+            local dmsg="$(_tui_trunc "ℹ $(_t dry_notice)" "$inner")"
+            _tui_goto "$r" "$left"
+            printf '%s%s│%s %s%s%s %s│%s' "$TC_SURF" "$TC_FAIL" "$TC_WARN$TC_BOLD" "$dmsg" "$(_tui_repeat ' ' $((inner - ${#dmsg})))" "$TC_SURF" "$TC_FAIL" "$TC_RST"
+            r=$((r + 1))
+        fi
         for info in "$(_t uninst_keep)" "$(_t uninst_rest)" "$(_t uninst_del)"; do
             local tinf="$(_tui_trunc "$info" "$inner")"
             local col="$TC_TXT"
@@ -1630,6 +1646,15 @@ _tui_screen_uninstall() {
                         TUI_UNINSTALL_EXIT_HYPR="$opt_hypr"
                         NO_HYPR_EXIT=$(( opt_hypr == 1 ? 0 : 1 ))
 
+                        if [[ "${TEST_MODE:-0}" -eq 1 ]]; then
+                            _tui_start_exec_surface "[TEST] $(_t exec_uninstall)" 4
+                            _tui_sim_uninstall_pipeline
+                            _tui_finish_exec_surface
+                            _tui_screen_summary "uninstall" 0 0
+                            printf '\n  [TEST] %s\n\n' "$(_t dry_done)"
+                            return 0
+                        fi
+
                         _tui_prepare_sudo_before_exec
                         _tui_start_exec_surface "$(_t exec_uninstall)" 2
                         local urc=0
@@ -1644,7 +1669,122 @@ _tui_screen_uninstall() {
     done
 }
 
+_tui_sim_pause() {
+    local delay="${TUI_TEST_STEP_DELAY:-0.35}"
+    [[ "$delay" == "0" || -z "$delay" ]] || sleep "$delay"
+}
+
+_tui_sim_install_pipeline() {
+    FAIL_COUNT=0
+    WARN_COUNT=0
+    log_step "[DRY-RUN] Fase 1: Paquetes (paquetes.txt)"
+    if [[ "$SKIP_PKGS" -eq 1 || "${TUI_INSTALL_PKGS:-1}" -eq 0 ]]; then
+        log_info "Simulado: instalación de paquetes omitida por configuración"
+    else
+        log_info "Simulado: preview → pacman: ${TUI_DIAG_REPO_CNT:-0} | AUR: ${TUI_DIAG_AUR_CNT:-0} | Quickshell: ${QS_PKG_MODE:-bin}"
+        log_ok "Simulado: paquetes sincronizados sin modificar el sistema"
+        if [[ "${WITH_GTK4_LIVE_CSS:-0}" -eq 1 ]]; then
+            log_ok "Simulado: [saneaspect] + gtk4-live-css (recarga GTK4 en vivo)"
+        else
+            log_info "Simulado: gtk4-live-css omitido (se conserva gtk4 oficial)"
+        fi
+    fi
+    _tui_sim_pause
+
+    log_step "[DRY-RUN] Fase 2: Repositorios (CripertoShell & Hyprland-config)"
+    log_ok "Simulado: ~/.config/quickshell/CripertoShell (solo árbol CripertoShell + bin/qs-helper)"
+    log_ok "Simulado: ~/.config/hypr actualizado sin sobrescribir *.local"
+    _tui_sim_pause
+
+    log_step "[DRY-RUN] Fase 2b: Monitores y distribución de teclado"
+    log_ok "Simulado: monitors.lua / workspaces.lua (primario índice ${TUI_PRIMARY_MON_IDX:-0})"
+    log_ok "Simulado: input.lua alineado con teclado detectado (${TUI_DIAG_KBD:-auto})"
+    _tui_sim_pause
+
+    log_step "[DRY-RUN] Fase 3: Dotfiles y enlaces simbólicos"
+    log_ok "Simulado: backup preventivo en ~/.local/state/criperto-os/"
+    log_ok "Simulado: symlinks de ~/.local/bin y configuraciones base"
+    _tui_sim_pause
+
+    log_step "[DRY-RUN] Fase 4: Temas GTK/Qt, fuentes y matugen"
+    if [[ "${NO_WALLPAPER:-0}" -eq 1 ]]; then
+        log_info "Simulado: paleta inicial omitida (--no-wallpaper)"
+    elif [[ "${DEFAULT_WALLPAPER_ONLY:-0}" -eq 1 ]]; then
+        log_ok "Simulado: matugen aplicado con default-wallpaper.jpg"
+    else
+        log_ok "Simulado: matugen aplicado heredando wallpaper del DE"
+    fi
+    _tui_sim_pause
+
+    log_step "[DRY-RUN] Fase 5: Post-instalación y servicios"
+    if [[ "${TUI_INSTALL_REMBG:-0}" -eq 1 ]]; then
+        log_ok "Simulado: entorno rembg en ~/.local/share/quickshell/rembg_venv"
+    else
+        log_info "Simulado: setup rembg omitido"
+    fi
+    if [[ "${SKIP_SERVICES:-0}" -eq 1 ]]; then
+        log_info "Simulado: servicios systemd omitidos"
+    else
+        log_ok "Simulado: servicios NetworkManager / bluetooth verificados"
+    fi
+    _tui_sim_pause
+
+    log_step "[DRY-RUN] Fase 5.5: Capa compartida, /etc/skel y multi-usuario"
+    if [[ "${NO_SYSTEM_WIDE:-0}" -eq 1 ]]; then
+        log_info "Simulado: despliegue global /etc/skel omitido"
+    else
+        log_ok "Simulado: /usr/local/bin y /etc/skel actualizados"
+    fi
+    _tui_sim_pause
+
+    log_step "[DRY-RUN] Fase 6: Archivos opcionales /raiz"
+    log_info "Simulado: sin cambios en /"
+    _tui_sim_pause
+
+    log_step "[DRY-RUN] Verificación final (simulada)"
+    log_ok "Simulado: binarios, CripertoShell, Hyprland, caché de paleta y 0 symlinks rotos"
+    _tui_sim_pause
+    return 0
+}
+
+_tui_sim_uninstall_pipeline() {
+    FAIL_COUNT=0
+    WARN_COUNT=0
+    log_step "[DRY-RUN] Paso 1: Deteniendo procesos simulados de Quickshell"
+    log_ok "Simulado: sesión viva intacta (no se detuvo ningún proceso)"
+    _tui_sim_pause
+
+    log_step "[DRY-RUN] Paso 2: Parche GTK4 y capa global"
+    if [[ "${REMOVE_GTK4_LIVE_CSS:-0}" -eq 1 ]]; then
+        log_ok "Simulado: revertiría gtk4-live-css → gtk4 oficial (paquetes conservados)"
+    else
+        log_info "Simulado: gtk4-live-css conservado"
+    fi
+    if [[ "${TUI_UNINSTALL_OTHER_USERS:-1}" -eq 1 ]]; then
+        log_ok "Simulado: limpieza de /etc/skel y otros usuarios locales"
+    fi
+    _tui_sim_pause
+
+    log_step "[DRY-RUN] Paso 3: Restauración de backups en \$HOME"
+    log_ok "Simulado: restauraría dotfiles previos y removería CripertoShell/caché/rembg"
+    _tui_sim_pause
+
+    log_step "[DRY-RUN] Paso 4: Finalización"
+    log_ok "Simulado: desinstalación completada sin tocar el disco (paquetes conservados)"
+    _tui_sim_pause
+    return 0
+}
+
 _tui_run_install_pipeline() {
+    if [[ "${TEST_MODE:-0}" -eq 1 ]]; then
+        _tui_start_exec_surface "[TEST] $(_t exec_running)" 9
+        _tui_sim_install_pipeline
+        _tui_finish_exec_surface
+        _tui_screen_summary "install" 0 0
+        printf '\n  [TEST] %s\n\n' "$(_t dry_done)"
+        return 0
+    fi
+
     _tui_prepare_sudo_before_exec
     _tui_start_exec_surface "$(_t exec_running)" 9
 

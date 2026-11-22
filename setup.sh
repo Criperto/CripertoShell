@@ -43,6 +43,7 @@ NO_SYSTEM_WIDE="${NO_SYSTEM_WIDE:-0}"
 NO_HYPR_EXIT="${NO_HYPR_EXIT:-0}"
 WITH_GTK4_LIVE_CSS="${WITH_GTK4_LIVE_CSS:-0}"
 NO_TUI="${NO_TUI:-0}"
+TEST_MODE="${TEST_MODE:-0}"
 TUI_ACTIVE=0
 TUI_DECSTBM_ACTIVE=0
 TUI_STEP_CURRENT=0
@@ -133,6 +134,7 @@ Opciones:
       --no-wallpaper  Omite generación inicial de paleta matugen / wallpaper cache
       --no-exit       No solicita reiniciar sesión de Hyprland al finalizar
       --no-tui        Ejecuta en modo terminal clásico sin interfaz interactiva TUI
+      --test          Modo simulación (dry-run): probá la TUI completa sin modificar tu sistema
   -h, --help          Muestra esta ayuda
 
 Variables opcionales:
@@ -163,6 +165,7 @@ _parse_args() {
             --no-wallpaper)     NO_WALLPAPER=1; shift ;;
             --no-exit)          NO_HYPR_EXIT=1; shift ;;
             --no-tui)           NO_TUI=1; shift ;;
+            --test)             TEST_MODE=1; shift ;;
             -h|--help)      usage; exit 0 ;;
             *) echo "Opción desconocida: $1" >&2; usage; exit 1 ;;
         esac
@@ -405,11 +408,19 @@ main() {
     fi
 
     if [[ "$UNINSTALL" -eq 1 ]]; then
+        if [[ "$TEST_MODE" -eq 1 ]]; then
+            _tui_sim_uninstall_pipeline
+            exit $?
+        fi
         phase_uninstall
         exit $?
     fi
     if [[ "$CHECK_ONLY" -eq 1 ]]; then
         phase_verify
+        exit $?
+    fi
+    if [[ "$TEST_MODE" -eq 1 ]]; then
+        _tui_sim_install_pipeline
         exit $?
     fi
 
