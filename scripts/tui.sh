@@ -71,6 +71,8 @@ _tui_init_i18n() {
         [nav_issues]="[↑/↓] Scroll  [PgUp/PgDn] Pág  [Esc/Enter] Cerrar"
         [home_title]="INSTALADOR ARCH + HYPRLAND — Tu escritorio Hyprland, al detalle."
         [home_intro]="Quickshell, Hyprland Lua, matugen, temas GTK/Qt y multi-usuario."
+        [hero_title]="INSTALADOR ARCH + HYPRLAND"
+        [hero_sub]="Tu escritorio Hyprland, configurado al detalle."
         [menu_install]="Instalar / Actualizar CripertoOS"
         [menu_verify]="Verificar entorno (solo lectura)"
         [menu_uninstall]="Desinstalar CripertoOS (restaurar estado previo)"
@@ -182,6 +184,8 @@ _tui_init_i18n() {
         [nav_issues]="[↑/↓] Scroll  [PgUp/PgDn] Page  [Esc/Enter] Close"
         [home_title]="ARCH + HYPRLAND INSTALLER — Your Hyprland desktop, perfected."
         [home_intro]="Quickshell, Hyprland Lua, matugen, GTK/Qt themes & multi-user."
+        [hero_title]="ARCH + HYPRLAND INSTALLER"
+        [hero_sub]="Your Hyprland desktop, tuned to perfection."
         [menu_install]="Install / Update CripertoOS"
         [menu_verify]="Verify environment (read-only)"
         [menu_uninstall]="Uninstall CripertoOS (restore prior state)"
@@ -2041,6 +2045,144 @@ _tui_is_installed() {
     return 1
 }
 
+# ── Animación Intro SVG→ASCII ("CripertoShell" -> caída de la C -> menú) ─────
+declare -a _TUI_LOGO_C_UPRIGHT=(
+    "  ▄▄▄▄▄▄▄    "
+    " ▄██▀▀▀██▄   "
+    " ██     ▀█   "
+    " ██          "
+    " ██     ▄█   "
+    " ▀███████▀   "
+)
+declare -a _TUI_LOGO_C_TILT1=(
+    "   ▄▄▄▄▄▄▄   "
+    "  ▄██▀▀▀██▄  "
+    "  ███        "
+    "   ▀██   ▄   "
+    "    ███ ███  "
+    "     ▀████▀  "
+)
+declare -a _TUI_LOGO_C_SVG=(
+    "    ▄▄▄▄▄    "
+    "  ▄██████▄   "
+    "  ██    ▀█▀  "
+    "  ███      ▄ "
+    "   ▀██▄   ███"
+    "     ▀█████▀ "
+)
+
+_tui_intro_wait() {
+    local dt="${TUI_INTRO_STEP_DELAY:-$1}"
+    if [[ "$dt" == "0" || -z "$dt" ]]; then
+        return 0
+    fi
+    local rrc=0 dummy=""
+    IFS= read -rsn1 -t "$dt" dummy || rrc=$?
+    if [[ "$rrc" -eq 0 ]]; then
+        return 1
+    fi
+    return 0
+}
+
+_tui_draw_intro_lockup() {
+    local top_r="$1" col="$2" pose="$3" c_col="$4" label="$5" l_col="$6" clear_span="$7" erase_from="$8" erase_to="$9"
+    local bw="${10}"
+
+    if [[ "$TUI_COLOR_TIER" != "16" ]]; then
+        printf '\033[?2026h'
+    fi
+
+    local er
+    if [[ "$erase_from" -le "$erase_to" ]]; then
+        for ((er = erase_from; er <= erase_to; er++)); do
+            _tui_goto "$er" 1
+            printf '%s\033[K' "$TC_BG"
+        done
+    fi
+
+    local i line
+    for ((i = 0; i < 6; i++)); do
+        case "$pose" in
+            0) line="${_TUI_LOGO_C_UPRIGHT[$i]}" ;;
+            1) line="${_TUI_LOGO_C_TILT1[$i]}" ;;
+            *) line="${_TUI_LOGO_C_SVG[$i]}" ;;
+        esac
+        _tui_goto "$((top_r + i))" "$col"
+        printf '%s%s%s%s' "$TC_BG" "$c_col$TC_BOLD" "$line" "$TC_BG"
+
+        if [[ "$clear_span" -gt 0 ]]; then
+            _tui_goto "$((top_r + i))" "$((col + 15))"
+            if [[ "$i" -eq 2 && -n "$label" ]]; then
+                local tlbl="$(_tui_trunc "$label" "$clear_span")"
+                printf '%s%s%s%s' "$TC_BG$l_col$TC_BOLD" "$tlbl" "$(_tui_repeat ' ' $((clear_span - ${#tlbl})))" "$TC_BG"
+            else
+                printf '%s%s' "$TC_BG" "$(_tui_repeat ' ' "$clear_span")"
+            fi
+        fi
+    done
+
+    if [[ "$TUI_COLOR_TIER" != "16" ]]; then
+        printf '\033[?2026l'
+    fi
+}
+
+_tui_play_intro() {
+    if [[ "${TUI_SKIP_INTRO:-0}" -eq 1 || "${TUI_INTRO_STEP_DELAY:-}" == "0" || "${TUI_COLOR_TIER}" == "16" ]]; then
+        return 0
+    fi
+    _tui_sync_term_size
+    if [[ "$TUI_COLS" -lt 76 || "$TUI_ROWS" -lt 22 ]]; then
+        return 0
+    fi
+
+    local bw=$((TUI_COLS - 6))
+    [[ "$bw" -gt 92 ]] && bw=92
+    local left=$(( (TUI_COLS - bw) / 2 + 1 ))
+    local col=$((left + 2))
+    local span=$((bw - 20))
+    local center_r=$(( (TUI_ROWS - 6) / 2 ))
+    [[ "$center_r" -lt 6 ]] && center_r=6
+
+    printf '%s%s\033[H\033[2J' "$TC_BG" "$TC_TXT"
+
+    # Paso 1: Aparece la C erguida + tipeo progresivo de "ripertoShell" -> "CripertoShell"
+    local -a reveals=("" "r" "r i p" "r i p e r" "r i p e r t o" "r i p e r t o S h" "r i p e r t o S h e l l")
+    local step_txt
+    for step_txt in "${reveals[@]}"; do
+        _tui_draw_intro_lockup "$center_r" "$col" 0 "$TC_TXT" "$step_txt" "$TC_TXT" "$span" 1 0 "$bw"
+        _tui_intro_wait 0.045 || { _TUI_LAST_SCREEN=""; return 0; }
+    done
+    _tui_intro_wait 0.14 || { _TUI_LAST_SCREEN=""; return 0; }
+
+    # Paso 2: Se suelta y cae/inclina la C tomando la forma exacta del SVG CripertoShell
+    _tui_draw_intro_lockup "$center_r" "$col" 0 "$TC_ACC" "r i p e r t o S h e l l" "$TC_MUTED" "$span" 1 0 "$bw"
+    _tui_intro_wait 0.07 || { _TUI_LAST_SCREEN=""; return 0; }
+
+    _tui_draw_intro_lockup "$((center_r + 1))" "$col" 1 "$TC_ACC" "r i p e r t o S h e l l" "$TC_MUTED" "$span" "$center_r" "$center_r" "$bw"
+    _tui_intro_wait 0.10 || { _TUI_LAST_SCREEN=""; return 0; }
+
+    _tui_draw_intro_lockup "$((center_r + 2))" "$col" 2 "$TC_ACC" "CRIPERTOSHELL" "$TC_TXT" "$span" "$center_r" "$((center_r + 1))" "$bw"
+    _tui_intro_wait 0.09 || { _TUI_LAST_SCREEN=""; return 0; }
+
+    _tui_draw_intro_lockup "$center_r" "$col" 2 "$TC_ACC" "▌ CRIPERTOSHELL" "$TC_TXT" "$span" "$((center_r + 6))" "$((center_r + 7))" "$bw"
+    _tui_intro_wait 0.18 || { _TUI_LAST_SCREEN=""; return 0; }
+
+    # Paso 3: Desplazamiento suave hacia arriba hasta la cabecera del menú (fila 3)
+    local cur_r="$center_r" next_r prev_r
+    while [[ "$cur_r" -gt 3 ]]; do
+        prev_r="$cur_r"
+        next_r=$((cur_r - 2))
+        [[ "$next_r" -lt 3 ]] && next_r=3
+        _tui_draw_intro_lockup "$next_r" "$col" 2 "$TC_ACC" "▌ CRIPERTOSHELL" "$TC_TXT" "$span" "$((next_r + 6))" "$((prev_r + 5))" "$bw"
+        cur_r="$next_r"
+        _tui_intro_wait 0.045 || { _TUI_LAST_SCREEN=""; return 0; }
+    done
+    _tui_intro_wait 0.08 || true
+
+    _TUI_LAST_SCREEN=""
+    return 0
+}
+
 _tui_screen_home() {
     local sel=0
     while true; do
@@ -2068,26 +2210,87 @@ _tui_screen_home() {
         [[ "$bw" -gt 92 ]] && bw=92
         local left=$(( (TUI_COLS - bw) / 2 + 1 ))
         local inner=$((bw - 4))
-        _tui_draw_topbar "$bw" "$left" 2
+        local right_w=$((inner - 15))
 
-        local r=6
+        # Bloque cabecera compacto con logo C inclinado (SVG) + título + toggle ES/EN
+        local r=2
         _tui_goto "$r" "$left"
         printf '%s%s┌%s┐%s' "$TC_SURF" "$TC_BORDER" "$(_tui_repeat '─' $((bw - 2)))" "$TC_RST"
         r=$((r + 1))
 
-        local sub="▌ $(_t home_title)"
-        sub="$(_tui_trunc "$sub" "$inner")"
-        _tui_goto "$r" "$left"
-        printf '%s%s│%s %s%s%s %s│%s' "$TC_SURF" "$TC_BORDER" "$TC_TXT$TC_BOLD" "$sub" "$(_tui_repeat ' ' $((inner - ${#sub})))" "$TC_SURF" "$TC_BORDER" "$TC_RST"
-        r=$((r + 1))
+        local badge=""
+        if [[ "$TUI_LANG" == "es" ]]; then
+            badge="${TC_ACC_BG}${TC_INK}${TC_BOLD} ES ${TC_RST}${TC_SURF}${TC_MUTED}│en ${TC_SURF}"
+        else
+            badge="${TC_SURF}${TC_MUTED} es│${TC_RST}${TC_ACC_BG}${TC_INK}${TC_BOLD} EN ${TC_SURF}"
+        fi
+        local beta=" $(_t beta) "
+        [[ "${TEST_MODE:-0}" -eq 1 ]] && beta=" $(_t beta)│TEST "
+        local lhint="$(_t lang_hint): "
 
-        local intro="$(_tui_trunc "  $(_t home_intro)" "$inner")"
-        _tui_goto "$r" "$left"
-        printf '%s%s│%s %s%s%s %s│%s' "$TC_SURF" "$TC_BORDER" "$TC_MUTED" "$intro" "$(_tui_repeat ' ' $((inner - ${#intro})))" "$TC_SURF" "$TC_BORDER" "$TC_RST"
-        r=$((r + 1))
+        local i logo_part rtxt rpad
+        for ((i = 0; i < 6; i++)); do
+            logo_part="${_TUI_LOGO_C_SVG[$i]}"
+            _tui_goto "$r" "$left"
+            case "$i" in
+                1)
+                    local btitle="▌ CRIPERTOSHELL "
+                    local gap=$(( right_w - ${#btitle} - ${#beta} - ${#lhint} - 8 ))
+                    [[ "$gap" -lt 1 ]] && gap=1
+                    printf '%s%s│%s %s%s%s  %s%s%s%s%s%s%s%s %s│%s' \
+                        "$TC_SURF" "$TC_BORDER" \
+                        "$TC_ACC$TC_BOLD" "$logo_part" "$TC_RST$TC_SURF" \
+                        "$TC_TXT$TC_BOLD$btitle$TC_RST$TC_SURF" \
+                        "$TC_ACC_BG$TC_INK$TC_BOLD" "$beta" "$TC_RST$TC_SURF" \
+                        "$(_tui_repeat ' ' "$gap")" \
+                        "$TC_MUTED" "$lhint" \
+                        "$badge" \
+                        "$TC_SURF$TC_BORDER" "$TC_RST"
+                    ;;
+                2)
+                    rtxt="$(_tui_trunc "$(_t hero_title)" "$right_w")"
+                    rpad=$((right_w - ${#rtxt}))
+                    printf '%s%s│%s %s%s%s  %s%s%s %s│%s' \
+                        "$TC_SURF" "$TC_BORDER" \
+                        "$TC_ACC$TC_BOLD" "$logo_part" "$TC_RST$TC_SURF" \
+                        "$TC_TXT$TC_BOLD" "$rtxt" "$(_tui_repeat ' ' "$rpad")" \
+                        "$TC_SURF$TC_BORDER" "$TC_RST"
+                    ;;
+                3)
+                    rtxt="$(_tui_trunc "$(_t hero_sub)" "$right_w")"
+                    rpad=$((right_w - ${#rtxt}))
+                    printf '%s%s│%s %s%s%s  %s%s%s %s│%s' \
+                        "$TC_SURF" "$TC_BORDER" \
+                        "$TC_ACC$TC_BOLD" "$logo_part" "$TC_RST$TC_SURF" \
+                        "$TC_MUTED" "$rtxt" "$(_tui_repeat ' ' "$rpad")" \
+                        "$TC_SURF$TC_BORDER" "$TC_RST"
+                    ;;
+                4)
+                    rtxt="$(_tui_trunc "$(_t home_intro)" "$right_w")"
+                    rpad=$((right_w - ${#rtxt}))
+                    printf '%s%s│%s %s%s%s  %s%s%s %s│%s' \
+                        "$TC_SURF" "$TC_BORDER" \
+                        "$TC_ACC$TC_BOLD" "$logo_part" "$TC_RST$TC_SURF" \
+                        "$TC_MUTED" "$rtxt" "$(_tui_repeat ' ' "$rpad")" \
+                        "$TC_SURF$TC_BORDER" "$TC_RST"
+                    ;;
+                *)
+                    printf '%s%s│%s %s%s%s  %s %s│%s' \
+                        "$TC_SURF" "$TC_BORDER" \
+                        "$TC_ACC$TC_BOLD" "$logo_part" "$TC_RST$TC_SURF" \
+                        "$(_tui_repeat ' ' "$right_w")" \
+                        "$TC_SURF$TC_BORDER" "$TC_RST"
+                    ;;
+            esac
+            r=$((r + 1))
+        done
 
         _tui_goto "$r" "$left"
-        printf '%s%s├%s┤%s' "$TC_SURF" "$TC_BORDER" "$(_tui_repeat '─' $((bw - 2)))" "$TC_RST"
+        printf '%s%s└%s┘%s' "$TC_SURF" "$TC_BORDER" "$(_tui_repeat '─' $((bw - 2)))" "$TC_RST"
+        r=$((r + 2))
+
+        _tui_goto "$r" "$left"
+        printf '%s%s┌%s┐%s' "$TC_SURF" "$TC_BORDER" "$(_tui_repeat '─' $((bw - 2)))" "$TC_RST"
         r=$((r + 1))
 
         local i
@@ -2173,6 +2376,7 @@ _tui_entry() {
             rc=0
         fi
     else
+        _tui_play_intro || true
         _tui_screen_home || rc=$?
     fi
     _tui_cleanup
