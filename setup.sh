@@ -4115,6 +4115,10 @@ _TUI_ALT_ACTIVE=0
 _TUI_ORIG_STTY=""
 _TUI_RESIZED=0
 _TUI_KEY=""
+_TUI_LAST_SCREEN=""
+_TUI_PREV_ROWS=0
+_TUI_PREV_COLS=0
+_TUI_IN_SYNC=0
 _TUI_HEADER_TITLE=""
 TUI_COLS=80
 TUI_ROWS=24
@@ -4448,6 +4452,9 @@ _tui_enter_alt_screen() {
         _TUI_ORIG_STTY="$(stty -g 2>/dev/null || true)"
     fi
     stty -echo 2>/dev/null || true
+    _TUI_LAST_SCREEN=""
+    _TUI_PREV_ROWS=0
+    _TUI_PREV_COLS=0
     if [[ "$_TUI_ALT_ACTIVE" -eq 0 ]]; then
         printf '\033[?1049h\033[?25l'
         _TUI_ALT_ACTIVE=1
@@ -4455,6 +4462,10 @@ _tui_enter_alt_screen() {
 }
 
 _tui_leave_alt_screen() {
+    if [[ "${_TUI_IN_SYNC:-0}" -eq 1 ]]; then
+        printf '\033[?2026l'
+        _TUI_IN_SYNC=0
+    fi
     if [[ "$TUI_DECSTBM_ACTIVE" -eq 1 ]]; then
         printf '\033[r'
         TUI_DECSTBM_ACTIVE=0
@@ -4463,6 +4474,7 @@ _tui_leave_alt_screen() {
         printf '\033[0m\033[?25h\033[?1049l'
         _TUI_ALT_ACTIVE=0
     fi
+    _TUI_LAST_SCREEN=""
     if [[ -n "$_TUI_ORIG_STTY" ]]; then
         stty "$_TUI_ORIG_STTY" 2>/dev/null || true
         _TUI_ORIG_STTY=""
@@ -4564,8 +4576,27 @@ _tui_goto() {
 }
 
 _tui_paint_bg() {
-    _tui_sync_term_size
-    printf '%s%s\033[H\033[2J' "$TC_BG" "$TC_TXT"
+    local screen_id="${1:-${FUNCNAME[1]:-tui}}"
+    [[ "$TUI_ROWS" -le 0 || "$TUI_COLS" -le 0 ]] && _tui_sync_term_size
+    if [[ "$TUI_COLOR_TIER" != "16" ]]; then
+        printf '\033[?2026h'
+        _TUI_IN_SYNC=1
+    fi
+    if [[ "$screen_id" != "$_TUI_LAST_SCREEN" || "$TUI_ROWS" -ne "$_TUI_PREV_ROWS" || "$TUI_COLS" -ne "$_TUI_PREV_COLS" ]]; then
+        printf '%s%s\033[H\033[2J' "$TC_BG" "$TC_TXT"
+        _TUI_LAST_SCREEN="$screen_id"
+        _TUI_PREV_ROWS="$TUI_ROWS"
+        _TUI_PREV_COLS="$TUI_COLS"
+    else
+        printf '%s%s\033[H' "$TC_BG" "$TC_TXT"
+    fi
+}
+
+_tui_end_frame() {
+    if [[ "${_TUI_IN_SYNC:-0}" -eq 1 ]]; then
+        printf '\033[?2026l'
+        _TUI_IN_SYNC=0
+    fi
 }
 
 _tui_draw_topbar() {
@@ -4607,6 +4638,7 @@ _tui_draw_footer_bar() {
     [[ "$pad" -lt 0 ]] && pad=0
     _tui_goto "$row" "$left"
     printf '%s%s %s%s %s' "$TC_ELEV" "$TC_MUTED" "$txt" "$(_tui_repeat ' ' "$pad")" "$TC_RST"
+    _tui_end_frame
 }
 
 _tui_check_min_size() {
@@ -4614,9 +4646,10 @@ _tui_check_min_size() {
     if [[ "$TUI_COLS" -ge 76 && "$TUI_ROWS" -ge 22 ]]; then
         return 0
     fi
-    _tui_paint_bg
+    _tui_paint_bg "small"
     _tui_goto 2 3
     printf '%s%s%s' "$TC_ACC$TC_BOLD" "$(_tui_trunc "$(printf "$(_t small_term)" "$TUI_COLS" "$TUI_ROWS")" $((TUI_COLS - 4)))" "$TC_RST"
+    _tui_end_frame
     return 1
 }
 
