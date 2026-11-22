@@ -2213,6 +2213,18 @@ declare -a _TUI_WORD_RIPERTOSHELL=(
     "▀▀   ▀▀ ▀▀    ▀▀▀ ▀▀    ▀▀▀  ▀▀   ▀▀▀▀  ▀▀ ▀  ▀▀▀ ▀▀ ▀▀ "
 )
 
+declare -a _TUI_LOGO_C_MED=(
+    " ▄▄▄ "
+    "██  ▀"
+    " ▀██▀"
+)
+
+declare -a _TUI_WORD_MED=(
+    "    ▄              █      ▄█▀ █       █ █ "
+    "█▄▀ █ █▀█ █▀█ █▄▀ ▀█▀ ▄█▄ ▀█▄ █▀▄ █▀█ █ █ "
+    "█   █ █▀▀ ▀▄▄ █    ▀▄ ▀█▀ ▄▄▀ █ █ ▀▄▄ █ █ "
+)
+
 _tui_intro_wait() {
     local dt="${TUI_INTRO_STEP_DELAY:-$1}"
     if [[ "$dt" == "0" || -z "$dt" ]]; then
@@ -2271,6 +2283,57 @@ _tui_draw_intro_lockup() {
     fi
 }
 
+_tui_draw_intro_scaled() {
+    local scale="$1" row="$2" col="$3" erase_from="$4" erase_to="$5"
+
+    if [[ "$TUI_COLOR_TIER" != "16" ]]; then
+        printf '\033[?2026h'
+    fi
+
+    local er
+    if [[ "$erase_from" -le "$erase_to" ]]; then
+        for ((er = erase_from; er <= erase_to; er++)); do
+            _tui_goto "$er" 1
+            printf '%s\033[K' "$TC_BG"
+        done
+    fi
+
+    local i
+    case "$scale" in
+        2)
+            # Mediano (3 filas): C chiquita en bloque naranja + ripertoShell en bloque blanco
+            local max_w=$((TUI_COLS - col - 8))
+            [[ "$max_w" -lt 0 ]] && max_w=0
+            local sw=42
+            [[ "$sw" -gt "$max_w" ]] && sw="$max_w"
+            for ((i = 0; i < 3; i++)); do
+                _tui_goto "$((row + i))" "$col"
+                printf '%s%s%s%s' "$TC_BG" "$TC_ACC$TC_BOLD" "${_TUI_LOGO_C_MED[$i]}" "$TC_BG"
+                if [[ "$sw" -gt 0 ]]; then
+                    _tui_goto "$((row + i))" "$((col + 7))"
+                    printf '%s%s%s%s' "$TC_BG" "$TC_TXT$TC_BOLD" "${_TUI_WORD_MED[$i]:0:$sw}" "$TC_BG"
+                fi
+            done
+            ;;
+        1)
+            # Chico espaciado (1 fila): "C r i p e r t o S h e l l"
+            _tui_goto "$row" "$col"
+            printf '%s%sC%s%s r i p e r t o S h e l l%s' \
+                "$TC_BG" "$TC_ACC$TC_BOLD" "$TC_BG" "$TC_TXT$TC_BOLD" "$TC_BG"
+            ;;
+        0)
+            # Final compacto (1 fila): "CripertoShell" sin C agrandada
+            _tui_goto "$row" "$col"
+            printf '%s%sC%s%sripertoShell%s' \
+                "$TC_BG" "$TC_ACC$TC_BOLD" "$TC_BG" "$TC_TXT$TC_BOLD" "$TC_BG"
+            ;;
+    esac
+
+    if [[ "$TUI_COLOR_TIER" != "16" ]]; then
+        printf '\033[?2026l'
+    fi
+}
+
 _tui_play_intro() {
     if [[ "${TUI_SKIP_INTRO:-0}" -eq 1 || "${TUI_INTRO_STEP_DELAY:-}" == "0" || "${TUI_COLOR_TIER}" == "16" ]]; then
         return 0
@@ -2286,9 +2349,14 @@ _tui_play_intro() {
     local center_r=$(( (TUI_ROWS - 6) / 2 ))
     [[ "$center_r" -lt 6 ]] && center_r=6
 
+    local bw=$((TUI_COLS - 6))
+    [[ "$bw" -gt 92 ]] && bw=92
+    local home_left=$(( (TUI_COLS - bw) / 2 + 1 ))
+    local dock_col=$((home_left + 2))
+
     printf '%s%s\033[H\033[2J' "$TC_BG" "$TC_TXT"
 
-    # Paso 1: Aparece "CripertoShell" completo en la misma tipografía de bloques (6 filas)
+    # Paso 1: Aparece "CripertoShell" completo en bloques de 6 filas
     local -a reveal_cols=(0 5 8 13 18 23 28 34 40 45 50 56)
     local vw
     for vw in "${reveal_cols[@]}"; do
@@ -2297,7 +2365,7 @@ _tui_play_intro() {
     done
     _tui_intro_wait 0.14 || { _TUI_LAST_SCREEN=""; return 0; }
 
-    # Paso 2: La C se tiñe naranja, se suelta y cae/inclina en el mismo sitio manteniendo ripertoShell intacto
+    # Paso 2: La C se tiñe naranja, cae e inclina manteniendo ripertoShell en su lugar
     _tui_draw_intro_lockup "$center_r" "$center_r" "$col" 0 "$TC_ACC" 56 "$TC_TXT" 1 0
     _tui_intro_wait 0.07 || { _TUI_LAST_SCREEN=""; return 0; }
 
@@ -2310,17 +2378,72 @@ _tui_play_intro() {
     _tui_draw_intro_lockup "$center_r" "$center_r" "$col" 2 "$TC_ACC" 56 "$TC_TXT" "$((center_r + 6))" "$((center_r + 7))"
     _tui_intro_wait 0.16 || { _TUI_LAST_SCREEN=""; return 0; }
 
-    # Paso 3: Desplazamiento suave hacia arriba hasta fila 3 y entrada al menú
-    local cur_r="$center_r" next_r prev_r
+    # Paso 3: Sube hacia el encabezado mientras se achica (6 filas -> 3 filas -> 1 fila espaciado -> CripertoShell compacto)
+    local dist=$((center_r - 3))
+    local col_med=$(( (TUI_COLS - 49) / 2 + 1 ))
+    [[ "$col_med" -lt 3 ]] && col_med=3
+    local col_sm_cen=$(( (TUI_COLS - 25) / 2 + 1 ))
+    local col_sm=$(( (col_sm_cen + dock_col) / 2 ))
+    [[ "$col_sm" -lt "$dock_col" ]] && col_sm="$dock_col"
+
+    local prev_top="$center_r" prev_bot="$((center_r + 5))"
+    local step cur_r r_step=1 scale draw_r draw_col pct
+    [[ "$dist" -gt 10 ]] && r_step=2
+
+    cur_r="$center_r"
     while [[ "$cur_r" -gt 3 ]]; do
-        prev_r="$cur_r"
-        next_r=$((cur_r - 2))
-        [[ "$next_r" -lt 3 ]] && next_r=3
-        _tui_draw_intro_lockup "$next_r" "$next_r" "$col" 2 "$TC_ACC" 56 "$TC_TXT" "$((next_r + 6))" "$((prev_r + 5))"
-        cur_r="$next_r"
-        _tui_intro_wait 0.045 || { _TUI_LAST_SCREEN=""; return 0; }
+        cur_r=$((cur_r - r_step))
+        [[ "$cur_r" -lt 3 ]] && cur_r=3
+        step=$((center_r - cur_r))
+        pct=$((step * 100 / dist))
+
+        if [[ "$cur_r" -eq 3 ]]; then
+            scale=0
+            draw_r=3
+            draw_col="$dock_col"
+        elif [[ "$pct" -le 22 && "$dist" -ge 8 ]]; then
+            scale=3
+            draw_r="$cur_r"
+            draw_col="$col"
+        elif [[ "$pct" -le 58 ]]; then
+            scale=2
+            draw_r="$cur_r"
+            draw_col="$col_med"
+        elif [[ "$pct" -le 82 ]]; then
+            scale=1
+            draw_r="$cur_r"
+            draw_col="$col_sm"
+        else
+            scale=0
+            draw_r="$cur_r"
+            draw_col="$(( (col_sm + dock_col) / 2 ))"
+        fi
+
+        case "$scale" in
+            3)
+                _tui_draw_intro_lockup "$draw_r" "$draw_r" "$draw_col" 2 "$TC_ACC" 56 "$TC_TXT" "$prev_top" "$prev_bot"
+                prev_top="$draw_r"
+                prev_bot="$((draw_r + 5))"
+                ;;
+            2)
+                _tui_draw_intro_scaled 2 "$draw_r" "$draw_col" "$prev_top" "$prev_bot"
+                prev_top="$draw_r"
+                prev_bot="$((draw_r + 2))"
+                ;;
+            1)
+                _tui_draw_intro_scaled 1 "$draw_r" "$draw_col" "$prev_top" "$prev_bot"
+                prev_top="$draw_r"
+                prev_bot="$draw_r"
+                ;;
+            0)
+                _tui_draw_intro_scaled 0 "$draw_r" "$draw_col" "$prev_top" "$prev_bot"
+                prev_top="$draw_r"
+                prev_bot="$draw_r"
+                ;;
+        esac
+        _tui_intro_wait 0.06 || { _TUI_LAST_SCREEN=""; return 0; }
     done
-    _tui_intro_wait 0.08 || true
+    _tui_intro_wait 0.10 || true
 
     _TUI_LAST_SCREEN=""
     return 0
@@ -2353,14 +2476,9 @@ _tui_screen_home() {
         [[ "$bw" -gt 92 ]] && bw=92
         local left=$(( (TUI_COLS - bw) / 2 + 1 ))
         local inner=$((bw - 4))
-        local right_w=$((inner - 15))
 
-        # Bloque cabecera compacto con logo C inclinado (SVG) + título + toggle ES/EN
+        # Topbar compacto donde aterriza "CripertoShell" ya achicado (sin C agrandada)
         local r=2
-        _tui_goto "$r" "$left"
-        printf '%s%s┌%s┐%s' "$TC_SURF" "$TC_BORDER" "$(_tui_repeat '─' $((bw - 2)))" "$TC_RST"
-        r=$((r + 1))
-
         local badge=""
         if [[ "$TUI_LANG" == "es" ]]; then
             badge="${TC_ACC_BG}${TC_INK}${TC_BOLD} ES ${TC_RST}${TC_SURF}${TC_MUTED}│en ${TC_SURF}"
@@ -2370,64 +2488,52 @@ _tui_screen_home() {
         local beta=" $(_t beta) "
         [[ "${TEST_MODE:-0}" -eq 1 ]] && beta=" $(_t beta)│TEST "
         local lhint="$(_t lang_hint): "
+        local fill=$(( bw - 26 - ${#beta} - ${#lhint} ))
+        [[ "$fill" -lt 1 ]] && fill=1
 
-        local i logo_part rtxt rpad
-        for ((i = 0; i < 6; i++)); do
-            logo_part="${_TUI_LOGO_C_SVG[$i]}"
-            _tui_goto "$r" "$left"
-            case "$i" in
-                1)
-                    local btitle="▌ CRIPERTOSHELL "
-                    local gap=$(( right_w - ${#btitle} - ${#beta} - ${#lhint} - 8 ))
-                    [[ "$gap" -lt 1 ]] && gap=1
-                    printf '%s%s│%s %s%s%s  %s%s%s%s%s%s%s%s %s│%s' \
-                        "$TC_SURF" "$TC_BORDER" \
-                        "$TC_ACC$TC_BOLD" "$logo_part" "$TC_RST$TC_SURF" \
-                        "$TC_TXT$TC_BOLD$btitle$TC_RST$TC_SURF" \
-                        "$TC_ACC_BG$TC_INK$TC_BOLD" "$beta" "$TC_RST$TC_SURF" \
-                        "$(_tui_repeat ' ' "$gap")" \
-                        "$TC_MUTED" "$lhint" \
-                        "$badge" \
-                        "$TC_SURF$TC_BORDER" "$TC_RST"
-                    ;;
-                2)
-                    rtxt="$(_tui_trunc "$(_t hero_title)" "$right_w")"
-                    rpad=$((right_w - ${#rtxt}))
-                    printf '%s%s│%s %s%s%s  %s%s%s %s│%s' \
-                        "$TC_SURF" "$TC_BORDER" \
-                        "$TC_ACC$TC_BOLD" "$logo_part" "$TC_RST$TC_SURF" \
-                        "$TC_TXT$TC_BOLD" "$rtxt" "$(_tui_repeat ' ' "$rpad")" \
-                        "$TC_SURF$TC_BORDER" "$TC_RST"
-                    ;;
-                3)
-                    rtxt="$(_tui_trunc "$(_t hero_sub)" "$right_w")"
-                    rpad=$((right_w - ${#rtxt}))
-                    printf '%s%s│%s %s%s%s  %s%s%s %s│%s' \
-                        "$TC_SURF" "$TC_BORDER" \
-                        "$TC_ACC$TC_BOLD" "$logo_part" "$TC_RST$TC_SURF" \
-                        "$TC_MUTED" "$rtxt" "$(_tui_repeat ' ' "$rpad")" \
-                        "$TC_SURF$TC_BORDER" "$TC_RST"
-                    ;;
-                4)
-                    rtxt="$(_tui_trunc "$(_t home_intro)" "$right_w")"
-                    rpad=$((right_w - ${#rtxt}))
-                    printf '%s%s│%s %s%s%s  %s%s%s %s│%s' \
-                        "$TC_SURF" "$TC_BORDER" \
-                        "$TC_ACC$TC_BOLD" "$logo_part" "$TC_RST$TC_SURF" \
-                        "$TC_MUTED" "$rtxt" "$(_tui_repeat ' ' "$rpad")" \
-                        "$TC_SURF$TC_BORDER" "$TC_RST"
-                    ;;
-                *)
-                    printf '%s%s│%s %s%s%s  %s %s│%s' \
-                        "$TC_SURF" "$TC_BORDER" \
-                        "$TC_ACC$TC_BOLD" "$logo_part" "$TC_RST$TC_SURF" \
-                        "$(_tui_repeat ' ' "$right_w")" \
-                        "$TC_SURF$TC_BORDER" "$TC_RST"
-                    ;;
-            esac
-            r=$((r + 1))
-        done
+        _tui_goto "$r" "$left"
+        printf '%s%s┌%s┐%s' "$TC_SURF" "$TC_BORDER" "$(_tui_repeat '─' $((bw - 2)))" "$TC_RST"
+        r=$((r + 1))
+        _tui_goto "$r" "$left"
+        printf '%s%s│%s %sC%sripertoShell%s %s%s%s%s%s%s%s %s│%s' \
+            "$TC_SURF" "$TC_BORDER" \
+            "$TC_ACC$TC_BOLD" "$TC_TXT$TC_BOLD" "$TC_RST$TC_SURF" \
+            "$TC_ACC_BG$TC_INK$TC_BOLD" "$beta" "$TC_RST$TC_SURF" \
+            "$(_tui_repeat ' ' "$fill")" \
+            "$TC_MUTED" "$lhint" \
+            "$badge" \
+            "$TC_SURF$TC_BORDER" "$TC_RST"
+        r=$((r + 1))
+        _tui_goto "$r" "$left"
+        printf '%s%s└%s┘%s' "$TC_SURF" "$TC_BORDER" "$(_tui_repeat '─' $((bw - 2)))" "$TC_RST"
+        r=$((r + 2))
 
+        # Tarjeta Hero compacta (sin C gigante)
+        local htitle="$(_tui_trunc "$(_t hero_title)" $((inner - 2)))"
+        local hsub="$(_tui_trunc "$(_t hero_sub)" "$inner")"
+        local hintro="$(_tui_trunc "$(_t home_intro)" "$inner")"
+        _tui_goto "$r" "$left"
+        printf '%s%s┌%s┐%s' "$TC_SURF" "$TC_BORDER" "$(_tui_repeat '─' $((bw - 2)))" "$TC_RST"
+        r=$((r + 1))
+        _tui_goto "$r" "$left"
+        printf '%s%s│%s %s▌%s %s%s%s %s│%s' \
+            "$TC_SURF" "$TC_BORDER" "$TC_TXT" \
+            "$TC_ACC" "$TC_TXT$TC_BOLD" "$htitle" \
+            "$(_tui_repeat ' ' $((inner - 2 - ${#htitle})))" \
+            "$TC_SURF" "$TC_BORDER" "$TC_RST"
+        r=$((r + 1))
+        _tui_goto "$r" "$left"
+        printf '%s%s│%s %s%s%s %s│%s' \
+            "$TC_SURF" "$TC_BORDER" "$TC_MUTED" \
+            "$hsub" "$(_tui_repeat ' ' $((inner - ${#hsub})))" \
+            "$TC_SURF" "$TC_BORDER" "$TC_RST"
+        r=$((r + 1))
+        _tui_goto "$r" "$left"
+        printf '%s%s│%s %s%s%s %s│%s' \
+            "$TC_SURF" "$TC_BORDER" "$TC_MUTED" \
+            "$hintro" "$(_tui_repeat ' ' $((inner - ${#hintro})))" \
+            "$TC_SURF" "$TC_BORDER" "$TC_RST"
+        r=$((r + 1))
         _tui_goto "$r" "$left"
         printf '%s%s└%s┘%s' "$TC_SURF" "$TC_BORDER" "$(_tui_repeat '─' $((bw - 2)))" "$TC_RST"
         r=$((r + 2))
