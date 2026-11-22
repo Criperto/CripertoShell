@@ -67,8 +67,10 @@ _tui_init_i18n() {
         [nav_conf]="[Enter] Iniciar  [b/Esc] Volver  [L] Idioma  [q] Salir"
         [nav_modal]="[↑/↓] Scroll  [O] Abrir enlace  [R] Ver README  [Esc/Enter] Cerrar"
         [nav_sum]="[Enter] Finalizar  [L] Idioma"
-        [home_title]="INSTALADOR INTERACTIVO ARCH + HYPRLAND"
-        [home_intro]="Configuración completa: Quickshell, Hyprland Lua, matugen, temas GTK/Qt y multi-usuario."
+        [nav_sum_issues]="[↑/↓] Elegir  [Enter] Confirmar  [V] Ver avisos  [L] Idioma"
+        [nav_issues]="[↑/↓] Scroll  [PgUp/PgDn] Pág  [Esc/Enter] Cerrar"
+        [home_title]="INSTALADOR ARCH + HYPRLAND — Tu escritorio Hyprland, al detalle."
+        [home_intro]="Quickshell, Hyprland Lua, matugen, temas GTK/Qt y multi-usuario."
         [menu_install]="Instalar / Actualizar CripertoOS"
         [menu_verify]="Verificar entorno (solo lectura)"
         [menu_uninstall]="Desinstalar CripertoOS (restaurar estado previo)"
@@ -135,6 +137,10 @@ _tui_init_i18n() {
         [sum_notice_3]="CripertoShell, dbus y servicios de usuario ya se gestionan directo."
         [sum_hypr_cd]="Cerrando sesión de Hyprland en %2ds... ([Enter] ahora / cualquier tecla cancela)"
         [sum_hypr_keep]="Sesión mantenida. Podés cerrar sesión manualmente cuando quieras."
+        [sum_btn_issues]="[V] Ver advertencias / errores"
+        [sum_btn_finish]="Continuar / Finalizar"
+        [issues_title]="DETALLE DE ADVERTENCIAS Y ERRORES"
+        [issues_none]="No se registraron advertencias ni errores."
         [uninst_title]="DESINSTALACIÓN DE CRIPERTOSHELL"
         [uninst_keep]="✓ CONSERVA TODOS los paquetes instalados (hyprland, quickshell, kitty...)"
         [uninst_rest]="↺ Restaura backups previos desde ~/.local/state/criperto-os/"
@@ -164,8 +170,10 @@ _tui_init_i18n() {
         [nav_conf]="[Enter] Start  [b/Esc] Back  [L] Language  [q] Quit"
         [nav_modal]="[↑/↓] Scroll  [O] Open link  [R] Fetch README  [Esc/Enter] Close"
         [nav_sum]="[Enter] Finish  [L] Language"
-        [home_title]="ARCH + HYPRLAND INTERACTIVE INSTALLER"
-        [home_intro]="Full setup: Quickshell, Hyprland Lua config, matugen, GTK/Qt themes & multi-user."
+        [nav_sum_issues]="[↑/↓] Select  [Enter] Confirm  [V] View issues  [L] Language"
+        [nav_issues]="[↑/↓] Scroll  [PgUp/PgDn] Page  [Esc/Enter] Close"
+        [home_title]="ARCH + HYPRLAND INSTALLER — Your Hyprland desktop, perfected."
+        [home_intro]="Quickshell, Hyprland Lua, matugen, GTK/Qt themes & multi-user."
         [menu_install]="Install / Update CripertoOS"
         [menu_verify]="Verify environment (read-only)"
         [menu_uninstall]="Uninstall CripertoOS (restore prior state)"
@@ -232,6 +240,10 @@ _tui_init_i18n() {
         [sum_notice_3]="CripertoShell, dbus and user services are already started directly."
         [sum_hypr_cd]="Exiting Hyprland session in %2ds... ([Enter] now / any key cancels)"
         [sum_hypr_keep]="Current session kept. Log out manually whenever ready."
+        [sum_btn_issues]="[V] View warnings / errors"
+        [sum_btn_finish]="Continue / Finish"
+        [issues_title]="WARNINGS & ERRORS DETAILS"
+        [issues_none]="No warnings or errors were recorded."
         [uninst_title]="UNINSTALL CRIPERTOSHELL"
         [uninst_keep]="✓ PRESERVES ALL installed packages (hyprland, quickshell, kitty...)"
         [uninst_rest]="↺ Restores previous config backups from ~/.local/state/criperto-os/"
@@ -502,9 +514,9 @@ _tui_draw_topbar() {
     local bw="$1" left="$2" top="${3:-2}"
     local badge=""
     if [[ "$TUI_LANG" == "es" ]]; then
-        badge="${TC_ACC_BG}${TC_INK}${TC_BOLD} ES ${TC_RST}${TC_SURF}${TC_MUTED}│en ${TC_RST}"
+        badge="${TC_ACC_BG}${TC_INK}${TC_BOLD} ES ${TC_RST}${TC_SURF}${TC_MUTED}│en ${TC_SURF}"
     else
-        badge="${TC_SURF}${TC_MUTED} es│${TC_RST}${TC_ACC_BG}${TC_INK}${TC_BOLD} EN ${TC_RST}"
+        badge="${TC_SURF}${TC_MUTED} es│${TC_RST}${TC_ACC_BG}${TC_INK}${TC_BOLD} EN ${TC_SURF}"
     fi
     local brand="CRIPERTOSHELL"
     local beta=" $(_t beta) "
@@ -1378,10 +1390,97 @@ _tui_finish_exec_surface() {
     fi
 }
 
+_tui_modal_issues() {
+    local -a entries=()
+    local -a colors=()
+    local m
+    for m in "${_LOG_FAILS[@]}"; do
+        entries+=("[FAIL] $m")
+        colors+=("$TC_FAIL")
+    done
+    for m in "${_LOG_WARNS[@]}"; do
+        entries+=("[WARN] $m")
+        colors+=("$TC_WARN")
+    done
+    if [[ "${#entries[@]}" -eq 0 ]]; then
+        entries+=("$(_t issues_none)")
+        colors+=("$TC_OK")
+    fi
+
+    local scroll=0
+    while true; do
+        if ! _tui_check_min_size; then
+            _tui_read_key; local k="$_TUI_KEY"
+            [[ "$k" == "RESIZE" ]] && continue
+            [[ "$k" == "ESC" || "$k" == "CHAR:q" || "$k" == "CHAR:Q" || "$k" == "QUIT" ]] && return 0
+            continue
+        fi
+
+        _tui_paint_bg
+        local bw=$((TUI_COLS - 6))
+        [[ "$bw" -gt 94 ]] && bw=94
+        local left=$(( (TUI_COLS - bw) / 2 + 1 ))
+        local inner=$((bw - 4))
+        local r=2
+
+        local bcol="$TC_WARN"
+        [[ "${#_LOG_FAILS[@]}" -gt 0 ]] && bcol="$TC_FAIL"
+
+        _tui_goto "$r" "$left"
+        printf '%s%s┌%s┐%s' "$TC_SURF" "$bcol" "$(_tui_repeat '─' $((bw - 2)))" "$TC_RST"
+        r=$((r + 1))
+
+        local tstr="$(_tui_trunc "▌ $(_t issues_title) (WARN: $WARN_COUNT | FAIL: $FAIL_COUNT)" "$inner")"
+        _tui_goto "$r" "$left"
+        printf '%s│%s %s%s%s %s│%s' \
+            "$TC_ACC_BG$TC_INK" "$TC_ACC_BG$TC_INK$TC_BOLD" \
+            "$tstr" "$(_tui_repeat ' ' $((inner - ${#tstr})))" \
+            "$TC_RST" "$TC_ACC_BG$TC_INK" "$TC_RST"
+        r=$((r + 1))
+
+        local max_body=$((TUI_ROWS - r - 4))
+        [[ "$max_body" -lt 4 ]] && max_body=4
+        local i
+        for ((i = 0; i < max_body; i++)); do
+            local idx=$((scroll + i))
+            local line="" lcol="$TC_TXT"
+            if [[ "$idx" -lt "${#entries[@]}" ]]; then
+                line="${entries[$idx]}"
+                lcol="${colors[$idx]}"
+            fi
+            line="$(_tui_trunc "$line" "$inner")"
+            _tui_goto "$r" "$left"
+            printf '%s%s│%s %s%s%s %s│%s' "$TC_SURF" "$bcol" "$lcol" "$line" "$(_tui_repeat ' ' $((inner - ${#line})))" "$TC_SURF" "$bcol" "$TC_RST"
+            r=$((r + 1))
+        done
+
+        _tui_goto "$r" "$left"
+        printf '%s%s└%s┘%s' "$TC_SURF" "$bcol" "$(_tui_repeat '─' $((bw - 2)))" "$TC_RST"
+        _tui_draw_footer_bar "$bw" "$left" "$(_t nav_issues)"
+
+        local key
+        _tui_read_key; key="$_TUI_KEY"
+        case "$key" in
+            RESIZE) ;;
+            ESC|ENTER|SPACE|CHAR:q|CHAR:Q|CHAR:v|CHAR:V) return 0 ;;
+            UP|CHAR:k) [[ "$scroll" -gt 0 ]] && scroll=$((scroll - 1)) ;;
+            DOWN|CHAR:j) [[ $((scroll + max_body)) -lt "${#entries[@]}" ]] && scroll=$((scroll + 1)) ;;
+            PGUP) scroll=$((scroll > max_body ? scroll - max_body : 0)) ;;
+            PGDN)
+                local lim=$(( ${#entries[@]} - max_body ))
+                [[ "$lim" -lt 0 ]] && lim=0
+                scroll=$((scroll + max_body))
+                [[ "$scroll" -gt "$lim" ]] && scroll="$lim"
+                ;;
+        esac
+    done
+}
+
 _tui_screen_summary() {
     local mode="${1:-install}"
     local rc="${2:-0}"
     local ask_hypr="${3:-0}"
+    local btn_sel=0
 
     _tui_enter_alt_screen
     while true; do
@@ -1484,17 +1583,52 @@ _tui_screen_summary() {
             fi
         fi
 
-        local ptxt="  $(_t press_enter)"
-        _tui_goto "$((r + 1))" "$left"
-        printf '%s%s%s' "$TC_ACC_BG$TC_INK$TC_BOLD" "$ptxt" " $(_tui_repeat ' ' 2)$TC_RST"
-        _tui_draw_footer_bar "$bw" "$left" "$(_t nav_sum)"
+        local has_issues=0
+        if [[ "$((WARN_COUNT + FAIL_COUNT))" -gt 0 || "${#_LOG_WARNS[@]}" -gt 0 || "${#_LOG_FAILS[@]}" -gt 0 ]]; then
+            has_issues=1
+        fi
+
+        if [[ "$has_issues" -eq 1 ]]; then
+            local b_iss="$(_tui_trunc "$(_t sum_btn_issues) (WARN: $WARN_COUNT | FAIL: $FAIL_COUNT)" "$inner")"
+            local b_fin="$(_tui_trunc "$(_t sum_btn_finish)" "$inner")"
+            local bi blabel
+            for bi in 0 1; do
+                blabel="$([[ "$bi" -eq 0 ]] && printf '%s' "$b_iss" || printf '%s' "$b_fin")"
+                _tui_goto "$((r + 1 + bi))" "$left"
+                if [[ "$btn_sel" -eq "$bi" ]]; then
+                    printf '%s %s%s %s' "$TC_ACC_BG$TC_INK$TC_BOLD" "$blabel" "$(_tui_repeat ' ' $((inner - ${#blabel})))" "$TC_RST"
+                else
+                    printf '%s  %s%s%s' "$TC_ELEV$TC_TXT" "$blabel" "$(_tui_repeat ' ' $((inner - ${#blabel} - 1)))" "$TC_RST"
+                fi
+            done
+            _tui_draw_footer_bar "$bw" "$left" "$(_t nav_sum_issues)"
+        else
+            local ptxt="  $(_t press_enter)"
+            _tui_goto "$((r + 1))" "$left"
+            printf '%s%s%s' "$TC_ACC_BG$TC_INK$TC_BOLD" "$ptxt" " $(_tui_repeat ' ' 2)$TC_RST"
+            _tui_draw_footer_bar "$bw" "$left" "$(_t nav_sum)"
+        fi
 
         local key
         _tui_read_key; key="$_TUI_KEY"
         case "$key" in
             RESIZE) ;;
             CHAR:l|CHAR:L) _tui_toggle_lang ;;
-            ENTER|SPACE|ESC|CHAR:q|CHAR:Q|QUIT) break ;;
+            UP|CHAR:k) [[ "$has_issues" -eq 1 ]] && btn_sel=0 ;;
+            DOWN|CHAR:j|TAB) [[ "$has_issues" -eq 1 ]] && btn_sel=$(( 1 - btn_sel )) ;;
+            CHAR:v|CHAR:V)
+                if [[ "$has_issues" -eq 1 ]]; then
+                    _tui_modal_issues
+                fi
+                ;;
+            ENTER|SPACE)
+                if [[ "$has_issues" -eq 1 && "$btn_sel" -eq 0 ]]; then
+                    _tui_modal_issues
+                else
+                    break
+                fi
+                ;;
+            ESC|CHAR:q|CHAR:Q|QUIT) break ;;
         esac
     done
     _tui_leave_alt_screen
@@ -1639,6 +1773,7 @@ _tui_screen_uninstall() {
                     u_hypr) opt_hypr=$((1 - opt_hypr)) ;;
                     u_back) return 1 ;;
                     u_go)
+                        _reset_log_counters
                         TUI_UNINSTALL_CONFIRMED=1
                         REMOVE_GTK4_LIVE_CSS="$opt_gtk4"
                         TUI_UNINSTALL_GTK4_DECIDED=1
@@ -1776,6 +1911,7 @@ _tui_sim_uninstall_pipeline() {
 }
 
 _tui_run_install_pipeline() {
+    _reset_log_counters
     if [[ "${TEST_MODE:-0}" -eq 1 ]]; then
         _tui_start_exec_surface "[TEST] $(_t exec_running)" 9
         _tui_sim_install_pipeline
@@ -1814,10 +1950,9 @@ _tui_run_install_pipeline() {
 }
 
 _tui_run_verify_pipeline() {
+    _reset_log_counters
     _tui_start_exec_surface "$(_t verify_title)" 2
     local vrc=0
-    FAIL_COUNT=0
-    WARN_COUNT=0
     phase_verify || vrc=$?
     _tui_finish_exec_surface
     _tui_screen_summary "verify" "$vrc" 0
@@ -1836,7 +1971,7 @@ _tui_screen_home() {
 
         _tui_paint_bg
         local bw=$((TUI_COLS - 6))
-        [[ "$bw" -gt 84 ]] && bw=84
+        [[ "$bw" -gt 92 ]] && bw=92
         local left=$(( (TUI_COLS - bw) / 2 + 1 ))
         local inner=$((bw - 4))
         _tui_draw_topbar "$bw" "$left" 2
@@ -1846,23 +1981,7 @@ _tui_screen_home() {
         printf '%s%s┌%s┐%s' "$TC_SURF" "$TC_BORDER" "$(_tui_repeat '─' $((bw - 2)))" "$TC_RST"
         r=$((r + 1))
 
-        # Wordmark ASCII Cine-Bloques
-        local -a logo=(
-            " ██████╗██████╗ ██╗██████╗ ███████╗██████╗ ████████╗ ██████╗ "
-            "██╔════╝██╔══██╗██║██╔══██╗██╔════╝██╔══██╗╚══██╔══╝██╔═══██╗"
-            "██║     ██████╔╝██║██████╔╝█████╗  ██████╔╝   ██║   ██║   ██║"
-            "██║     ██╔══██╗██║██╔═══╝ ██╔══╝  ██╔══██╗   ██║   ██║   ██║"
-            "╚██████╗██║  ██║██║██║     ███████╗██║  ██║   ██║   ╚██████╔╝"
-        )
-        local lline
-        for lline in "${logo[@]}"; do
-            local tl="$(_tui_trunc "$lline" "$inner")"
-            _tui_goto "$r" "$left"
-            printf '%s%s│%s %s%s%s%s %s│%s' "$TC_SURF" "$TC_BORDER" "$TC_ACC$TC_BOLD" "$tl" "$(_tui_repeat ' ' $((inner - ${#tl})))" "$TC_RST" "$TC_SURF" "$TC_BORDER" "$TC_RST"
-            r=$((r + 1))
-        done
-
-        local sub="▌ $(_t home_title) — $(_t tagline)"
+        local sub="▌ $(_t home_title)"
         sub="$(_tui_trunc "$sub" "$inner")"
         _tui_goto "$r" "$left"
         printf '%s%s│%s %s%s%s %s│%s' "$TC_SURF" "$TC_BORDER" "$TC_TXT$TC_BOLD" "$sub" "$(_tui_repeat ' ' $((inner - ${#sub})))" "$TC_SURF" "$TC_BORDER" "$TC_RST"
@@ -1904,17 +2023,6 @@ _tui_screen_home() {
             fi
             r=$((r + 1))
         done
-
-        _tui_goto "$r" "$left"
-        printf '%s%s├%s┤%s' "$TC_SURF" "$TC_BORDER" "$(_tui_repeat '─' $((bw - 2)))" "$TC_RST"
-        r=$((r + 1))
-
-        local dmode="$(_tui_supports_decstbm && _t decstbm_yes || _t decstbm_no)"
-        local sinfo="$(_t sys_env): ${TUI_COLOR_TIER} | $dmode | TERM=${TERM:-unknown} | ${TUI_COLS}x${TUI_ROWS}"
-        sinfo="$(_tui_trunc "$sinfo" "$inner")"
-        _tui_goto "$r" "$left"
-        printf '%s%s│%s %s%s%s %s│%s' "$TC_ELEV" "$TC_BORDER" "$TC_MUTED" "$sinfo" "$(_tui_repeat ' ' $((inner - ${#sinfo})))" "$TC_ELEV" "$TC_BORDER" "$TC_RST"
-        r=$((r + 1))
 
         _tui_goto "$r" "$left"
         printf '%s%s└%s┘%s' "$TC_SURF" "$TC_BORDER" "$(_tui_repeat '─' $((bw - 2)))" "$TC_RST"

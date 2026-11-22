@@ -1367,6 +1367,71 @@ _wp_detect_lxqt() {
     return 1
 }
 
+_wp_detect_hyprland() {
+    local target_home="$1"
+    local use_active_env="$2"
+    local cand="" resolved=""
+
+    if [[ "$use_active_env" -eq 1 ]]; then
+        local tool
+        for tool in awww swww; do
+            if command -v "$tool" >/dev/null 2>&1; then
+                cand="$("$tool" query 2>/dev/null | sed -nE 's/.*currently displaying: image: *([^[:cntrl:]]+).*/\1/p' | head -n1 || true)"
+                if [[ -n "$cand" ]]; then
+                    resolved="$(_wp_resolve_candidate "$cand" "$target_home" 0 || true)"
+                    if [[ -n "$resolved" ]]; then
+                        printf '%s\n' "$resolved"
+                        return 0
+                    fi
+                fi
+            fi
+        done
+    fi
+
+    # CripertoShell wallpaper activo (recents primero + colors.json de matugen/wal)
+    local cs_wp="$target_home/.config/cripertoshell/wallpaper.conf"
+    if _wp_test_flag "$target_home" -s "$cs_wp"; then
+        cand="$(_wp_read_file "$target_home" "$cs_wp" | sed -nE 's/^[[:space:]]*recents[[:space:]]*=[[:space:]]*([^|]+).*/\1/p' | head -n1 || true)"
+        cand="${cand#"${cand%%[![:space:]]*}"}"
+        cand="${cand%"${cand##*[![:space:]]}"}"
+        if [[ -n "$cand" ]]; then
+            resolved="$(_wp_resolve_candidate "$cand" "$target_home" 0 || true)"
+            if [[ -n "$resolved" ]]; then
+                printf '%s\n' "$resolved"
+                return 0
+            fi
+        fi
+    fi
+
+    local wal_json="$target_home/.cache/wal/colors.json"
+    if _wp_test_flag "$target_home" -s "$wal_json"; then
+        cand="$(_wp_read_file "$target_home" "$wal_json" | sed -nE 's/.*"wallpaper"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' | head -n1 || true)"
+        if [[ -n "$cand" ]]; then
+            resolved="$(_wp_resolve_candidate "$cand" "$target_home" 0 || true)"
+            if [[ -n "$resolved" ]]; then
+                printf '%s\n' "$resolved"
+                return 0
+            fi
+        fi
+    fi
+
+    local hp_conf="$target_home/.config/hypr/hyprpaper.conf"
+    if _wp_test_flag "$target_home" -s "$hp_conf"; then
+        cand="$(_wp_read_file "$target_home" "$hp_conf" | sed -nE 's/^[[:space:]]*wallpaper[[:space:]]*=[^,]*,[[:space:]]*([^#]+).*/\1/p' | head -n1 || true)"
+        cand="${cand#"${cand%%[![:space:]]*}"}"
+        cand="${cand%"${cand##*[![:space:]]}"}"
+        if [[ -n "$cand" ]]; then
+            resolved="$(_wp_resolve_candidate "$cand" "$target_home" 0 || true)"
+            if [[ -n "$resolved" ]]; then
+                printf '%s\n' "$resolved"
+                return 0
+            fi
+        fi
+    fi
+
+    return 1
+}
+
 _detect_de_wallpaper() {
     local target_home="${1:-$HOME}"
     local target_user="${2:-$(id -un)}"
@@ -1381,6 +1446,7 @@ _detect_de_wallpaper() {
         local de_hint="${XDG_CURRENT_DESKTOP:-}:${DESKTOP_SESSION:-}"
         local first=""
         case "${de_hint,,}" in
+            *hyprland*)             first="hyprland" ;;
             *kde*|*plasma*)         first="kde" ;;
             *cosmic*)               first="cosmic" ;;
             *cinnamon*|*x-cinnamon*) first="cinnamon" ;;
@@ -1389,19 +1455,21 @@ _detect_de_wallpaper() {
             *mate*)                 first="mate" ;;
             *lxqt*)                 first="lxqt" ;;
         esac
-        if [[ -n "$first" ]]; then
-            local -a reordered=("$first")
-            local d
-            for d in "${order[@]}"; do
-                [[ "$d" == "$first" ]] || reordered+=("$d")
-            done
-            order=("${reordered[@]}")
+        if [[ -z "$first" && -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
+            first="hyprland"
+        fi
+        # Si ya conocemos el escritorio/compositor activo, no leer configs viejos de otros DEs sin usar
+        if [[ "$first" == "hyprland" ]]; then
+            order=(hyprland)
+        elif [[ -n "$first" ]]; then
+            order=("$first")
         fi
     fi
 
     local d wp=""
     for d in "${order[@]}"; do
         case "$d" in
+            hyprland) wp="$(_wp_detect_hyprland "$target_home" "$use_active_env" || true)" ;;
             kde)      wp="$(_wp_detect_kde "$target_home" || true)" ;;
             cosmic)   wp="$(_wp_detect_cosmic "$target_home" || true)" ;;
             gnome)    wp="$(_wp_detect_gnome "$target_home" "$target_user" "$use_active_env" || true)" ;;

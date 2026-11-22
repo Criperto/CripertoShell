@@ -73,6 +73,15 @@ SUDO_KEEPALIVE_PID=""
 
 FAIL_COUNT=0
 WARN_COUNT=0
+declare -a _LOG_WARNS=()
+declare -a _LOG_FAILS=()
+
+_reset_log_counters() {
+    FAIL_COUNT=0
+    WARN_COUNT=0
+    _LOG_WARNS=()
+    _LOG_FAILS=()
+}
 
 C_RST=$'\033[0m'
 C_DIM=$'\033[2m'
@@ -92,8 +101,8 @@ log_step() {
     printf "\n${C_BLU}==> %s${C_RST}\n" "$*"
 }
 log_ok()   { printf "  ${C_GRN}[OK]${C_RST}   %s\n" "$*"; }
-log_warn() { printf "  ${C_YLW}[WARN]${C_RST} %s\n" "$*"; WARN_COUNT=$((WARN_COUNT + 1)); }
-log_fail() { printf "  ${C_RED}[FAIL]${C_RST} %s\n" "$*"; FAIL_COUNT=$((FAIL_COUNT + 1)); }
+log_warn() { printf "  ${C_YLW}[WARN]${C_RST} %s\n" "$*"; WARN_COUNT=$((WARN_COUNT + 1)); _LOG_WARNS+=("$*"); }
+log_fail() { printf "  ${C_RED}[FAIL]${C_RST} %s\n" "$*"; FAIL_COUNT=$((FAIL_COUNT + 1)); _LOG_FAILS+=("$*"); }
 log_info() { printf "  ${C_DIM}%s${C_RST}\n" "$*"; }
 
 confirm() {
