@@ -435,7 +435,16 @@ _tui_leave_alt_screen() {
 }
 
 _tui_cleanup() {
+    local was_tui="${TUI_ACTIVE:-0}"
+    if [[ "$_TUI_ALT_ACTIVE" -eq 1 ]]; then
+        printf '\033[0m\033[H\033[2J'
+    fi
     _tui_leave_alt_screen
+    if [[ "$was_tui" -eq 1 && -t 1 ]]; then
+        # Limpiar viewport y scrollback de la terminal al cerrar la TUI (no solo restaurar TTY)
+        printf '\033[0m\033[H\033[2J\033[3J\033[?25h'
+        TUI_ACTIVE=0
+    fi
 }
 
 _tui_on_winch() {
@@ -2618,7 +2627,7 @@ _tui_entry() {
     _tui_init_colors
     _tui_sync_term_size
 
-    trap _cleanup_on_exit EXIT INT TERM
+    _register_cleanup_traps
     trap _tui_on_winch WINCH
 
     _tui_enter_alt_screen

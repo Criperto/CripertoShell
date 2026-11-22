@@ -334,7 +334,7 @@ _detect_sudo_askpass() {
                 SUDO_ASKPASS_TMP="$wrapper"
                 SUDO_ASKPASS_LABEL="$gui_tool"
                 export SUDO_ASKPASS="$wrapper"
-                trap _cleanup_on_exit EXIT INT TERM
+                _register_cleanup_traps
                 return 0
             fi
         fi
@@ -375,6 +375,12 @@ _cleanup_on_exit() {
     fi
 }
 
+_register_cleanup_traps() {
+    trap _cleanup_on_exit EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+}
+
 _start_sudo_keepalive() {
     if [[ -n "${SUDO_KEEPALIVE_PID:-}" ]] && kill -0 "$SUDO_KEEPALIVE_PID" 2>/dev/null; then
         return 0
@@ -386,7 +392,7 @@ _start_sudo_keepalive() {
         done
     ) >/dev/null 2>&1 &
     SUDO_KEEPALIVE_PID=$!
-    trap _cleanup_on_exit EXIT INT TERM
+    _register_cleanup_traps
 }
 
 _init_privilege_escalation() {
