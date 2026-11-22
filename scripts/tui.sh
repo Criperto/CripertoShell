@@ -2071,6 +2071,15 @@ declare -a _TUI_LOGO_C_SVG=(
     "     ▀█████▀ "
 )
 
+declare -a _TUI_WORD_RIPERTOSHELL=(
+    "     ▄▄                            ▄▄▄▄ ██        ██ ██ "
+    "                         ██       ██▀▀▀ ██        ██ ██ "
+    "█▄█▀ ██ ██▀█ ▄██▄ █▄█▀ ▀██▀ ▄██▄  ▀██▄  ██▀█ ▄██▄ ██ ██ "
+    "██   ██ ██▄█ ██▄█ ██    ██  ██ ██   ▀██ ██ █ ██▄█ ██ ██ "
+    "██   ██ ██   ▀█▄▄ ██    ██▄ ▀██▀  ▄▄▄█▀ ██ █ ▀█▄▄ ██ ██ "
+    "▀▀   ▀▀ ▀▀    ▀▀▀ ▀▀    ▀▀▀  ▀▀   ▀▀▀▀  ▀▀ ▀  ▀▀▀ ▀▀ ▀▀ "
+)
+
 _tui_intro_wait() {
     local dt="${TUI_INTRO_STEP_DELAY:-$1}"
     if [[ "$dt" == "0" || -z "$dt" ]]; then
@@ -2085,8 +2094,7 @@ _tui_intro_wait() {
 }
 
 _tui_draw_intro_lockup() {
-    local top_r="$1" col="$2" pose="$3" c_col="$4" label="$5" l_col="$6" clear_span="$7" erase_from="$8" erase_to="$9"
-    local bw="${10}"
+    local c_r="$1" w_r="$2" col="$3" pose="$4" c_col="$5" vis_w="$6" w_col="$7" erase_from="$8" erase_to="$9"
 
     if [[ "$TUI_COLOR_TIER" != "16" ]]; then
         printf '\033[?2026h'
@@ -2100,25 +2108,29 @@ _tui_draw_intro_lockup() {
         done
     fi
 
-    local i line
+    local max_w=$((TUI_COLS - col - 15))
+    [[ "$max_w" -lt 0 ]] && max_w=0
+    local slice_w="$vis_w"
+    [[ "$slice_w" -gt "$max_w" ]] && slice_w="$max_w"
+
+    local i wline
+    for ((i = 0; i < 6; i++)); do
+        if [[ "$slice_w" -gt 0 ]]; then
+            wline="${_TUI_WORD_RIPERTOSHELL[$i]:0:$slice_w}"
+            _tui_goto "$((w_r + i))" "$((col + 14))"
+            printf '%s%s%s%s' "$TC_BG" "$w_col$TC_BOLD" "$wline" "$TC_BG"
+        fi
+    done
+
+    local cline
     for ((i = 0; i < 6; i++)); do
         case "$pose" in
-            0) line="${_TUI_LOGO_C_UPRIGHT[$i]}" ;;
-            1) line="${_TUI_LOGO_C_TILT1[$i]}" ;;
-            *) line="${_TUI_LOGO_C_SVG[$i]}" ;;
+            0) cline="${_TUI_LOGO_C_UPRIGHT[$i]}" ;;
+            1) cline="${_TUI_LOGO_C_TILT1[$i]}" ;;
+            *) cline="${_TUI_LOGO_C_SVG[$i]}" ;;
         esac
-        _tui_goto "$((top_r + i))" "$col"
-        printf '%s%s%s%s' "$TC_BG" "$c_col$TC_BOLD" "$line" "$TC_BG"
-
-        if [[ "$clear_span" -gt 0 ]]; then
-            _tui_goto "$((top_r + i))" "$((col + 15))"
-            if [[ "$i" -eq 2 && -n "$label" ]]; then
-                local tlbl="$(_tui_trunc "$label" "$clear_span")"
-                printf '%s%s%s%s' "$TC_BG$l_col$TC_BOLD" "$tlbl" "$(_tui_repeat ' ' $((clear_span - ${#tlbl})))" "$TC_BG"
-            else
-                printf '%s%s' "$TC_BG" "$(_tui_repeat ' ' "$clear_span")"
-            fi
-        fi
+        _tui_goto "$((c_r + i))" "$col"
+        printf '%s%s%s%s' "$TC_BG" "$c_col$TC_BOLD" "$cline" "$TC_BG"
     done
 
     if [[ "$TUI_COLOR_TIER" != "16" ]]; then
@@ -2135,45 +2147,43 @@ _tui_play_intro() {
         return 0
     fi
 
-    local bw=$((TUI_COLS - 6))
-    [[ "$bw" -gt 92 ]] && bw=92
-    local left=$(( (TUI_COLS - bw) / 2 + 1 ))
-    local col=$((left + 2))
-    local span=$((bw - 20))
+    local total_w=70
+    local col=$(( (TUI_COLS - total_w) / 2 + 1 ))
+    [[ "$col" -lt 3 ]] && col=3
     local center_r=$(( (TUI_ROWS - 6) / 2 ))
     [[ "$center_r" -lt 6 ]] && center_r=6
 
     printf '%s%s\033[H\033[2J' "$TC_BG" "$TC_TXT"
 
-    # Paso 1: Aparece la C erguida + tipeo progresivo de "ripertoShell" -> "CripertoShell"
-    local -a reveals=("" "r" "r i p" "r i p e r" "r i p e r t o" "r i p e r t o S h" "r i p e r t o S h e l l")
-    local step_txt
-    for step_txt in "${reveals[@]}"; do
-        _tui_draw_intro_lockup "$center_r" "$col" 0 "$TC_TXT" "$step_txt" "$TC_TXT" "$span" 1 0 "$bw"
-        _tui_intro_wait 0.045 || { _TUI_LAST_SCREEN=""; return 0; }
+    # Paso 1: Aparece "CripertoShell" completo en la misma tipografía de bloques (6 filas)
+    local -a reveal_cols=(0 5 8 13 18 23 28 34 40 45 50 56)
+    local vw
+    for vw in "${reveal_cols[@]}"; do
+        _tui_draw_intro_lockup "$center_r" "$center_r" "$col" 0 "$TC_TXT" "$vw" "$TC_TXT" 1 0
+        _tui_intro_wait 0.035 || { _TUI_LAST_SCREEN=""; return 0; }
     done
     _tui_intro_wait 0.14 || { _TUI_LAST_SCREEN=""; return 0; }
 
-    # Paso 2: Se suelta y cae/inclina la C tomando la forma exacta del SVG CripertoShell
-    _tui_draw_intro_lockup "$center_r" "$col" 0 "$TC_ACC" "r i p e r t o S h e l l" "$TC_MUTED" "$span" 1 0 "$bw"
+    # Paso 2: La C se tiñe naranja, se suelta y cae/inclina en el mismo sitio manteniendo ripertoShell intacto
+    _tui_draw_intro_lockup "$center_r" "$center_r" "$col" 0 "$TC_ACC" 56 "$TC_TXT" 1 0
     _tui_intro_wait 0.07 || { _TUI_LAST_SCREEN=""; return 0; }
 
-    _tui_draw_intro_lockup "$((center_r + 1))" "$col" 1 "$TC_ACC" "r i p e r t o S h e l l" "$TC_MUTED" "$span" "$center_r" "$center_r" "$bw"
-    _tui_intro_wait 0.10 || { _TUI_LAST_SCREEN=""; return 0; }
-
-    _tui_draw_intro_lockup "$((center_r + 2))" "$col" 2 "$TC_ACC" "CRIPERTOSHELL" "$TC_TXT" "$span" "$center_r" "$((center_r + 1))" "$bw"
+    _tui_draw_intro_lockup "$((center_r + 1))" "$center_r" "$col" 1 "$TC_ACC" 56 "$TC_TXT" "$center_r" "$center_r"
     _tui_intro_wait 0.09 || { _TUI_LAST_SCREEN=""; return 0; }
 
-    _tui_draw_intro_lockup "$center_r" "$col" 2 "$TC_ACC" "▌ CRIPERTOSHELL" "$TC_TXT" "$span" "$((center_r + 6))" "$((center_r + 7))" "$bw"
-    _tui_intro_wait 0.18 || { _TUI_LAST_SCREEN=""; return 0; }
+    _tui_draw_intro_lockup "$((center_r + 2))" "$center_r" "$col" 2 "$TC_ACC" 56 "$TC_TXT" "$center_r" "$((center_r + 1))"
+    _tui_intro_wait 0.09 || { _TUI_LAST_SCREEN=""; return 0; }
 
-    # Paso 3: Desplazamiento suave hacia arriba hasta la cabecera del menú (fila 3)
+    _tui_draw_intro_lockup "$center_r" "$center_r" "$col" 2 "$TC_ACC" 56 "$TC_TXT" "$((center_r + 6))" "$((center_r + 7))"
+    _tui_intro_wait 0.16 || { _TUI_LAST_SCREEN=""; return 0; }
+
+    # Paso 3: Desplazamiento suave hacia arriba hasta fila 3 y entrada al menú
     local cur_r="$center_r" next_r prev_r
     while [[ "$cur_r" -gt 3 ]]; do
         prev_r="$cur_r"
         next_r=$((cur_r - 2))
         [[ "$next_r" -lt 3 ]] && next_r=3
-        _tui_draw_intro_lockup "$next_r" "$col" 2 "$TC_ACC" "▌ CRIPERTOSHELL" "$TC_TXT" "$span" "$((next_r + 6))" "$((prev_r + 5))" "$bw"
+        _tui_draw_intro_lockup "$next_r" "$next_r" "$col" 2 "$TC_ACC" 56 "$TC_TXT" "$((next_r + 6))" "$((prev_r + 5))"
         cur_r="$next_r"
         _tui_intro_wait 0.045 || { _TUI_LAST_SCREEN=""; return 0; }
     done
