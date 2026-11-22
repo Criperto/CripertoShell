@@ -4415,6 +4415,7 @@ _tui_init_colors() {
 }
 
 _tui_sync_term_size() {
+    _TUI_RESIZED=0
     local sz=""
     sz="$(stty size 2>/dev/null || true)"
     if [[ "$sz" =~ ^([0-9]+)[[:space:]]+([0-9]+)$ ]]; then
@@ -4476,14 +4477,16 @@ _tui_cleanup() {
 
 _tui_on_winch() {
     _TUI_RESIZED=1
-    _tui_sync_term_size
 }
 
 _tui_read_key() {
     local k="" k2="" k3="" k4="" rrc=0
-    _TUI_RESIZED=0
     _TUI_KEY=""
     while true; do
+        if [[ "$_TUI_RESIZED" -eq 1 ]]; then
+            _TUI_KEY="RESIZE"
+            return 0
+        fi
         rrc=0
         IFS= read -rsn1 -t 0.25 k || rrc=$?
         if [[ "$_TUI_RESIZED" -eq 1 ]]; then
@@ -4603,7 +4606,7 @@ _tui_draw_footer_bar() {
     local pad=$((inner - ${#txt}))
     [[ "$pad" -lt 0 ]] && pad=0
     _tui_goto "$row" "$left"
-    printf '%s%s %s%s%s' "$TC_ELEV" "$TC_MUTED" "$txt" "$(_tui_repeat ' ' "$pad")" "$TC_RST"
+    printf '%s%s %s%s %s' "$TC_ELEV" "$TC_MUTED" "$txt" "$(_tui_repeat ' ' "$pad")" "$TC_RST"
 }
 
 _tui_check_min_size() {
@@ -4613,7 +4616,7 @@ _tui_check_min_size() {
     fi
     _tui_paint_bg
     _tui_goto 2 3
-    printf '%s%s%s' "$TC_ACC" "$TC_BOLD" "$(_tui_trunc "$(printf "$(_t small_term)" "$TUI_COLS" "$TUI_ROWS")" $((TUI_COLS - 4)))" "$TC_RST"
+    printf '%s%s%s' "$TC_ACC$TC_BOLD" "$(_tui_trunc "$(printf "$(_t small_term)" "$TUI_COLS" "$TUI_ROWS")" $((TUI_COLS - 4)))" "$TC_RST"
     return 1
 }
 
@@ -5794,7 +5797,7 @@ _tui_screen_home() {
         local sub="▌ $(_t home_title) — $(_t tagline)"
         sub="$(_tui_trunc "$sub" "$inner")"
         _tui_goto "$r" "$left"
-        printf '%s%s│%s %s%s%s%s %s│%s' "$TC_SURF" "$TC_BORDER" "$TC_TXT$TC_BOLD" "$sub" "$(_tui_repeat ' ' $((inner - ${#sub})))" "$TC_RST" "$TC_SURF$TC_BORDER" "$TC_RST"
+        printf '%s%s│%s %s%s%s %s│%s' "$TC_SURF" "$TC_BORDER" "$TC_TXT$TC_BOLD" "$sub" "$(_tui_repeat ' ' $((inner - ${#sub})))" "$TC_SURF" "$TC_BORDER" "$TC_RST"
         r=$((r + 1))
 
         local intro="$(_tui_trunc "  $(_t home_intro)" "$inner")"
