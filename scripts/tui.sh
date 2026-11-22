@@ -113,11 +113,19 @@ _tui_init_i18n() {
         [gtk4_desc4]="Reversible en cualquier momento ejecutando: sudo pacman -S gtk4"
         [gtk4_loading]="Descargando README.md..."
         [gtk4_err]="Sin navegador/conexión. Abrí manualmente:"
-        [conf_banner]="INSTALACIÓN LISTA — REVISÁ EL PLAN"
-        [conf_paths]="Rutas destino:"
-        [conf_pkgs_line]="Paquetes pendientes:"
-        [conf_conflict]="Conflicto detectado: se removerá noctalia-qs y bloqueará en IgnorePkg."
-        [conf_notes_hint]="GitHub Release criperto-notes se verificará al ejecutar."
+        [conf_banner]="PLAN DE INSTALACIÓN — REVISÁ ANTES DE CONTINUAR"
+        [conf_k_pkgs]="Paquetes"
+        [conf_k_paths]="Destino"
+        [conf_k_notes]="criperto-notes"
+        [conf_v_notes]="Verifica última release en GitHub al ejecutar"
+        [conf_v_wp_inh]="Hereda wallpaper activo del DE"
+        [conf_v_wp_def]="Usa default-wallpaper.jpg de CripertoOS"
+        [conf_v_gtk4]="Recarga colores GTK4 en vivo al instante"
+        [conf_v_rembg]="Entorno Python para profundidad del Lockscreen"
+        [conf_v_sys]="Instala /usr/local/bin, /etc/skel y usuarios"
+        [conf_v_svc]="Habilita NetworkManager, bluetooth y servicios"
+        [conf_v_hypr]="Cuenta regresiva para reiniciar sesión Hyprland"
+        [conf_conflict]="noctalia-qs se removerá y bloqueará en IgnorePkg"
         [conf_btn_go]="▶ INICIAR INSTALACIÓN"
         [conf_btn_back]="← VOLVER A OPCIONES"
         [sudo_prep]="Autenticando permisos de administrador antes de comenzar..."
@@ -216,11 +224,19 @@ _tui_init_i18n() {
         [gtk4_desc4]="Fully reversible anytime by running: sudo pacman -S gtk4"
         [gtk4_loading]="Fetching README.md..."
         [gtk4_err]="No browser or network available. Open manually:"
-        [conf_banner]="READY TO INSTALL — REVIEW PLAN"
-        [conf_paths]="Target paths:"
-        [conf_pkgs_line]="Pending packages:"
-        [conf_conflict]="Conflict detected: noctalia-qs will be removed & added to IgnorePkg."
-        [conf_notes_hint]="criperto-notes GitHub release will be checked during install."
+        [conf_banner]="INSTALLATION PLAN — REVIEW BEFORE STARTING"
+        [conf_k_pkgs]="Packages"
+        [conf_k_paths]="Targets"
+        [conf_k_notes]="criperto-notes"
+        [conf_v_notes]="Checks latest GitHub release during install"
+        [conf_v_wp_inh]="Inherits active DE wallpaper"
+        [conf_v_wp_def]="Uses CripertoOS default-wallpaper.jpg"
+        [conf_v_gtk4]="Instant GTK4 CSS live-reload"
+        [conf_v_rembg]="Python venv for Lockscreen depth effect"
+        [conf_v_sys]="Deploys /usr/local/bin, /etc/skel & users"
+        [conf_v_svc]="Enables NetworkManager, bluetooth & services"
+        [conf_v_hypr]="Countdown to exit active Hyprland session"
+        [conf_conflict]="noctalia-qs will be removed & added to IgnorePkg"
         [conf_btn_go]="▶ START INSTALLATION"
         [conf_btn_back]="← BACK TO OPTIONS"
         [sudo_prep]="Authenticating administrator privileges before execution..."
@@ -762,11 +778,11 @@ _tui_modal_gtk4_info() {
         local tstr="▌ $(_t gtk4_title)"
         tstr="$(_tui_trunc "$tstr" "$inner")"
         _tui_goto "$r" "$left"
-        printf '%s│%s %s%s%s %s│%s' \
-            "$TC_ACC_BG$TC_INK" "$TC_ACC_BG$TC_INK$TC_BOLD" \
+        printf '%s│%s %s%s%s │%s' \
+            "$TC_SURF$TC_ACC" "$TC_ACC_BG$TC_INK$TC_BOLD" \
             "$tstr" \
             "$(_tui_repeat ' ' $((inner - ${#tstr})))" \
-            "$TC_RST" "$TC_ACC_BG$TC_INK" "$TC_RST"
+            "$TC_SURF$TC_ACC" "$TC_RST"
         r=$((r + 1))
 
         local rowtxt
@@ -921,6 +937,26 @@ _tui_apply_wizard_choices() {
     NO_HYPR_EXIT=$(( TUI_OPT_HYPR_EXIT == 1 ? 0 : 1 ))
 }
 
+_tui_draw_plan_row() {
+    local r="$1" left="$2" inner="$3" lbl="$4" badge="$5" bcol="$6" desc="$7"
+    local lbl_w=17 bdg_w=11
+    local klbl="$(_tui_trunc "$lbl" "$lbl_w")"
+    local kpad=$((lbl_w - ${#klbl}))
+    local kbdg="$(_tui_trunc "$badge" "$bdg_w")"
+    local bpad=$((bdg_w - ${#kbdg}))
+    local desc_max=$((inner - lbl_w - bdg_w - 2))
+    [[ "$desc_max" -lt 4 ]] && desc_max=4
+    local kdesc="$(_tui_trunc "$desc" "$desc_max")"
+    local dpad=$((desc_max - ${#kdesc}))
+    _tui_goto "$r" "$left"
+    printf '%s%s│%s %s%s %s%s%s%s %s%s%s %s│%s' \
+        "$TC_SURF" "$TC_ACC" \
+        "$TC_MUTED" "$klbl" "$(_tui_repeat ' ' "$kpad")" \
+        "$bcol$TC_BOLD" "$kbdg" "$TC_RST$TC_SURF" "$(_tui_repeat ' ' "$bpad")" \
+        "$TC_TXT" "$kdesc" "$(_tui_repeat ' ' "$dpad")" \
+        "$TC_SURF$TC_ACC" "$TC_RST"
+}
+
 _tui_screen_confirm_install() {
     local sel=0
     while true; do
@@ -933,58 +969,94 @@ _tui_screen_confirm_install() {
 
         _tui_paint_bg
         local bw=$((TUI_COLS - 6))
-        [[ "$bw" -gt 90 ]] && bw=90
+        [[ "$bw" -gt 94 ]] && bw=94
         local left=$(( (TUI_COLS - bw) / 2 + 1 ))
         local inner=$((bw - 4))
         _tui_draw_topbar "$bw" "$left" 2
 
         local r=6
-        # Orange Accent Confirmation Card matching CripertoShellWebsite #instalacion
         _tui_goto "$r" "$left"
-        printf '%s%s┌%s┐%s' "$TC_ACC" "$TC_BOLD" "$(_tui_repeat '─' $((bw - 2)))" "$TC_RST"
+        printf '%s%s┌%s┐%s' "$TC_SURF" "$TC_ACC" "$(_tui_repeat '─' $((bw - 2)))" "$TC_RST"
         r=$((r + 1))
 
         local banner_t="$(_tui_trunc "▌ $(_t conf_banner)" "$inner")"
         _tui_goto "$r" "$left"
-        printf '%s %s%s %s' \
-            "$TC_ACC_BG$TC_INK$TC_BOLD" \
-            "$banner_t" \
-            "$(_tui_repeat ' ' $((bw - 2 - ${#banner_t})))" \
-            "$TC_RST"
+        printf '%s│%s %s%s%s %s│%s' \
+            "$TC_SURF$TC_ACC" "$TC_ACC_BG$TC_INK$TC_BOLD" \
+            "$banner_t" "$(_tui_repeat ' ' $((inner - ${#banner_t})))" \
+            "$TC_SURF" "$TC_ACC" "$TC_RST"
         r=$((r + 1))
 
-        local -a rows=()
-        if [[ "${TEST_MODE:-0}" -eq 1 ]]; then
-            rows+=("ℹ $(_t dry_notice)")
-        fi
-        local pkgs_txt=""
-        if [[ "$SKIP_PKGS" -eq 1 || "$TUI_OPT_INSTALL_PKGS" -eq 0 ]]; then
-            pkgs_txt="$(_t off_label)"
-        else
-            pkgs_txt="pacman: $TUI_DIAG_REPO_CNT | AUR: $TUI_DIAG_AUR_CNT | Quickshell: $TUI_OPT_QS_MODE"
-        fi
-        rows+=("$(_t conf_pkgs_line) $pkgs_txt")
-        if [[ "$TUI_DIAG_NOCTALIA" -eq 1 && "$TUI_OPT_INSTALL_PKGS" -eq 1 ]]; then
-            rows+=("⚠ $(_t conf_conflict)")
-        fi
-        rows+=("$(_t conf_paths) ~/.config/quickshell/CripertoShell, ~/.config/hypr, ~/.local/state/criperto-os")
-        rows+=("$(_t opt_gtk4): $([[ "$TUI_OPT_GTK4" -eq 1 || "$TUI_DIAG_GTK4" -eq 1 ]] && _t done_yes || _t done_no)")
-        rows+=("$(_t opt_rembg): $([[ "$TUI_OPT_REMBG" -eq 1 || "$TUI_DIAG_REMBG" -eq 1 ]] && _t done_yes || _t done_no)")
-        rows+=("$(_t opt_wp): $([[ "$TUI_OPT_INHERIT_WP" -eq 1 ]] && _t done_yes || _t done_no)")
-        rows+=("$(_t opt_sys): $([[ "$TUI_OPT_SYSWIDE" -eq 1 ]] && _t on_label || _t off_label)")
-        rows+=("$(_t opt_svc): $([[ "$TUI_OPT_SERVICES" -eq 1 ]] && _t on_label || _t off_label)")
-        if [[ "$TUI_DIAG_HYPR" -eq 1 ]]; then
-            rows+=("$(_t opt_hypr): $([[ "$TUI_OPT_HYPR_EXIT" -eq 1 ]] && _t done_yes || _t done_no)")
-        fi
-        rows+=("• $(_t conf_notes_hint)")
+        _tui_goto "$r" "$left"
+        printf '%s%s├%s┤%s' "$TC_SURF" "$TC_ACC" "$(_tui_repeat '─' $((bw - 2)))" "$TC_RST"
+        r=$((r + 1))
 
-        local line
-        for line in "${rows[@]}"; do
-            local tline="$(_tui_trunc "$line" "$inner")"
+        if [[ "${TEST_MODE:-0}" -eq 1 ]]; then
+            local dmsg="$(_tui_trunc "ℹ $(_t dry_notice)" "$inner")"
             _tui_goto "$r" "$left"
-            printf '%s%s│%s %s%s%s %s│%s' "$TC_SURF" "$TC_ACC" "$TC_TXT" "$tline" "$(_tui_repeat ' ' $((inner - ${#tline})))" "$TC_SURF" "$TC_ACC" "$TC_RST"
+            printf '%s%s│%s %s%s%s %s│%s' "$TC_SURF" "$TC_ACC" "$TC_WARN$TC_BOLD" "$dmsg" "$(_tui_repeat ' ' $((inner - ${#dmsg})))" "$TC_SURF" "$TC_ACC" "$TC_RST"
             r=$((r + 1))
-        done
+        fi
+
+        local b_yes="[ $(_t done_yes) ]"
+        local b_no="[ - ]"
+        local b_on="[ ON ]"
+        local b_off="[ OFF ]"
+
+        if [[ "$SKIP_PKGS" -eq 1 || "$TUI_OPT_INSTALL_PKGS" -eq 0 ]]; then
+            _tui_draw_plan_row "$r" "$left" "$inner" "$(_t conf_k_pkgs)" "$b_off" "$TC_MUTED" "$(_t off_label)"
+        else
+            _tui_draw_plan_row "$r" "$left" "$inner" "$(_t conf_k_pkgs)" "[ $TUI_OPT_QS_MODE ]" "$TC_ACC" "$TUI_DIAG_REPO_CNT pacman + $TUI_DIAG_AUR_CNT AUR"
+        fi
+        r=$((r + 1))
+
+        if [[ "$TUI_DIAG_NOCTALIA" -eq 1 && "$TUI_OPT_INSTALL_PKGS" -eq 1 ]]; then
+            _tui_draw_plan_row "$r" "$left" "$inner" "⚠ Conflicto" "[ WARN ]" "$TC_WARN" "$(_t conf_conflict)"
+            r=$((r + 1))
+        fi
+
+        _tui_draw_plan_row "$r" "$left" "$inner" "$(_t conf_k_paths)" "[ CONFIG ]" "$TC_MUTED" "~/.config/quickshell/CripertoShell • ~/.config/hypr"
+        r=$((r + 1))
+        _tui_draw_plan_row "$r" "$left" "$inner" "" "[ STATE ]" "$TC_MUTED" "~/.local/state/criperto-os (backups / manifest)"
+        r=$((r + 1))
+
+        _tui_goto "$r" "$left"
+        printf '%s%s│%s %s%s%s %s│%s' "$TC_SURF" "$TC_ACC" "$TC_BORDER" "$(_tui_repeat '─' "$inner")" "" "$TC_SURF" "$TC_ACC" "$TC_RST"
+        r=$((r + 1))
+
+        if [[ "$TUI_OPT_GTK4" -eq 1 || "$TUI_DIAG_GTK4" -eq 1 ]]; then
+            _tui_draw_plan_row "$r" "$left" "$inner" "gtk4-live-css" "$b_yes" "$TC_OK" "$(_t conf_v_gtk4)"
+        else
+            _tui_draw_plan_row "$r" "$left" "$inner" "gtk4-live-css" "$b_no" "$TC_MUTED" "$(_t conf_v_gtk4)"
+        fi
+        r=$((r + 1))
+
+        if [[ "$TUI_OPT_REMBG" -eq 1 || "$TUI_DIAG_REMBG" -eq 1 ]]; then
+            _tui_draw_plan_row "$r" "$left" "$inner" "rembg Lockscreen" "$b_yes" "$TC_OK" "$(_t conf_v_rembg)"
+        else
+            _tui_draw_plan_row "$r" "$left" "$inner" "rembg Lockscreen" "$b_no" "$TC_MUTED" "$(_t conf_v_rembg)"
+        fi
+        r=$((r + 1))
+
+        local wp_desc="$(_t conf_v_wp_def)"
+        [[ "$TUI_OPT_INHERIT_WP" -eq 1 && -n "$TUI_DIAG_WP" ]] && wp_desc="$(basename "$TUI_DIAG_WP") ($(_t conf_v_wp_inh))"
+        [[ "$TUI_OPT_INHERIT_WP" -eq 1 && -z "$TUI_DIAG_WP" ]] && wp_desc="$(_t wp_default)"
+        _tui_draw_plan_row "$r" "$left" "$inner" "Wallpaper" "$([[ "$TUI_OPT_INHERIT_WP" -eq 1 ]] && printf '%s' "$b_yes" || printf '%s' "$b_no")" "$([[ "$TUI_OPT_INHERIT_WP" -eq 1 ]] && printf '%s' "$TC_OK" || printf '%s' "$TC_MUTED")" "$wp_desc"
+        r=$((r + 1))
+
+        _tui_draw_plan_row "$r" "$left" "$inner" "Multi-usuario" "$([[ "$TUI_OPT_SYSWIDE" -eq 1 ]] && printf '%s' "$b_on" || printf '%s' "$b_off")" "$([[ "$TUI_OPT_SYSWIDE" -eq 1 ]] && printf '%s' "$TC_OK" || printf '%s' "$TC_MUTED")" "$(_t conf_v_sys)"
+        r=$((r + 1))
+
+        _tui_draw_plan_row "$r" "$left" "$inner" "Systemd" "$([[ "$TUI_OPT_SERVICES" -eq 1 ]] && printf '%s' "$b_on" || printf '%s' "$b_off")" "$([[ "$TUI_OPT_SERVICES" -eq 1 ]] && printf '%s' "$TC_OK" || printf '%s' "$TC_MUTED")" "$(_t conf_v_svc)"
+        r=$((r + 1))
+
+        if [[ "$TUI_DIAG_HYPR" -eq 1 ]]; then
+            _tui_draw_plan_row "$r" "$left" "$inner" "Hyprland" "$([[ "$TUI_OPT_HYPR_EXIT" -eq 1 ]] && printf '%s' "$b_yes" || printf '%s' "$b_no")" "$([[ "$TUI_OPT_HYPR_EXIT" -eq 1 ]] && printf '%s' "$TC_WARN" || printf '%s' "$TC_MUTED")" "$(_t conf_v_hypr)"
+            r=$((r + 1))
+        fi
+
+        _tui_draw_plan_row "$r" "$left" "$inner" "$(_t conf_k_notes)" "[ AUTO ]" "$TC_ACC" "$(_t conf_v_notes)"
+        r=$((r + 1))
 
         _tui_goto "$r" "$left"
         printf '%s%s├%s┤%s' "$TC_SURF" "$TC_ACC" "$(_tui_repeat '─' $((bw - 2)))" "$TC_RST"
@@ -998,11 +1070,10 @@ _tui_screen_confirm_install() {
             label="$(_tui_trunc "$label" "$inner")"
             _tui_goto "$r" "$left"
             if [[ "$sel" -eq "$idx" ]]; then
-                printf '%s│%s %s %s%s%s %s│%s' \
-                    "$TC_SURF$TC_ACC" "$TC_RST" \
-                    "$TC_ACC_BG$TC_INK$TC_BOLD" \
-                    "$label" "$(_tui_repeat ' ' $((inner - ${#label} - 1)))" \
-                    "$TC_RST" "$TC_SURF$TC_ACC" "$TC_RST"
+                printf '%s│%s %s%s%s%s │%s' \
+                    "$TC_SURF$TC_ACC" "$TC_ACC_BG$TC_INK$TC_BOLD" \
+                    "$label" "$(_tui_repeat ' ' $((inner - ${#label})))" \
+                    "$TC_RST$TC_SURF" "$TC_ACC" "$TC_RST"
             else
                 printf '%s%s│%s  %s%s %s│%s' \
                     "$TC_SURF" "$TC_ACC" "$TC_MUTED" \
@@ -1194,15 +1265,15 @@ _tui_screen_install_wizard() {
             _tui_goto "$r" "$left"
             if [[ "$idx" -eq "$cursor" ]]; then
                 if [[ "$is_btn" -eq 1 ]]; then
-                    printf '%s│%s %s%s%s %s│%s' \
+                    printf '%s│%s %s%s%s │%s' \
                         "$TC_SURF$TC_BORDER" "$TC_ACC_BG$TC_INK$TC_BOLD" \
                         "$tr" "$(_tui_repeat ' ' $((inner - ${#tr})))" \
-                        "$TC_RST" "$TC_SURF$TC_BORDER" "$TC_RST"
+                        "$TC_RST$TC_SURF$TC_BORDER" "$TC_RST"
                 else
                     printf '%s│%s%s▌%s%s%s%s %s│%s' \
                         "$TC_ELEV$TC_BORDER" "$TC_ELEV$TC_ACC" "$TC_BOLD" "$TC_TXT" \
                         "$tr" "$(_tui_repeat ' ' $((inner - ${#tr})))" \
-                        "$TC_RST" "$TC_ELEV$TC_BORDER" "$TC_RST"
+                        "$TC_RST$TC_ELEV" "$TC_BORDER" "$TC_RST"
                 fi
             else
                 local fg="$TC_TXT"
@@ -1432,10 +1503,10 @@ _tui_modal_issues() {
 
         local tstr="$(_tui_trunc "▌ $(_t issues_title) (WARN: $WARN_COUNT | FAIL: $FAIL_COUNT)" "$inner")"
         _tui_goto "$r" "$left"
-        printf '%s│%s %s%s%s %s│%s' \
-            "$TC_ACC_BG$TC_INK" "$TC_ACC_BG$TC_INK$TC_BOLD" \
+        printf '%s│%s %s%s%s │%s' \
+            "$TC_SURF$bcol" "$TC_ACC_BG$TC_INK$TC_BOLD" \
             "$tstr" "$(_tui_repeat ' ' $((inner - ${#tstr})))" \
-            "$TC_RST" "$TC_ACC_BG$TC_INK" "$TC_RST"
+            "$TC_SURF$bcol" "$TC_RST"
         r=$((r + 1))
 
         local max_body=$((TUI_ROWS - r - 4))
@@ -1743,9 +1814,9 @@ _tui_screen_uninstall() {
             _tui_goto "$r" "$left"
             if [[ "$idx" -eq "$cursor" ]]; then
                 if [[ "$id" == "u_go" ]]; then
-                    printf '%s│%s %s%s%s %s│%s' "$TC_SURF$TC_FAIL" "$TC_ACC_BG$TC_INK$TC_BOLD" "$tr" "$(_tui_repeat ' ' $((inner - ${#tr})))" "$TC_RST" "$TC_SURF$TC_FAIL" "$TC_RST"
+                    printf '%s│%s %s%s%s │%s' "$TC_SURF$TC_FAIL" "$TC_ACC_BG$TC_INK$TC_BOLD" "$tr" "$(_tui_repeat ' ' $((inner - ${#tr})))" "$TC_RST$TC_SURF$TC_FAIL" "$TC_RST"
                 else
-                    printf '%s│%s%s▌%s%s%s%s %s│%s' "$TC_ELEV$TC_FAIL" "$TC_ELEV$TC_ACC" "$TC_BOLD" "$TC_TXT" "$tr" "$(_tui_repeat ' ' $((inner - ${#tr})))" "$TC_RST" "$TC_ELEV$TC_FAIL" "$TC_RST"
+                    printf '%s│%s%s▌%s%s%s%s %s│%s' "$TC_ELEV$TC_FAIL" "$TC_ELEV$TC_ACC" "$TC_BOLD" "$TC_TXT" "$tr" "$(_tui_repeat ' ' $((inner - ${#tr})))" "$TC_RST$TC_ELEV" "$TC_FAIL" "$TC_RST"
                 fi
             else
                 printf '%s%s│%s %s%s%s %s│%s' "$TC_SURF" "$TC_FAIL" "$TC_TXT" "$tr" "$(_tui_repeat ' ' $((inner - ${#tr})))" "$TC_SURF" "$TC_FAIL" "$TC_RST"
