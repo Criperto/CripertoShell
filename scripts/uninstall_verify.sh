@@ -413,6 +413,24 @@ phase_uninstall() {
 phase_verify() {
     log_step "Verificación final"
 
+    if _detect_distro_info; then
+        log_ok "Distro basada en Arch (/etc/os-release): $DISTRO_PRETTY (ID=${DISTRO_ID:-?}${DISTRO_ID_LIKE:+, ID_LIKE=$DISTRO_ID_LIKE})"
+    else
+        log_fail "Distro no basada en Arch (${OS_RELEASE_FILE:-/etc/os-release}): $DISTRO_PRETTY (ID=${DISTRO_ID:-?}${DISTRO_ID_LIKE:+, ID_LIKE=$DISTRO_ID_LIKE}) — se requiere Arch o derivada"
+    fi
+
+    if _user_can_sudo; then
+        if _detect_sudo_askpass; then
+            log_ok "Askpass gráfico disponible (sudo -A): ${SUDO_ASKPASS_LABEL:-$SUDO_ASKPASS}"
+        else
+            log_info "Sudo en terminal disponible (sin askpass gráfico para sudo -A)"
+        fi
+    elif command -v pkexec >/dev/null 2>&1; then
+        log_warn "Usuario sin acceso sudo directo; se utilizará pkexec (Polkit)"
+    else
+        log_warn "No se detectó sudo ni pkexec disponible"
+    fi
+
     for cmd in qs hyprctl matugen magick jq; do
         if command -v "$cmd" >/dev/null 2>&1; then
             log_ok "Binario disponible: $cmd"

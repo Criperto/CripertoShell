@@ -87,8 +87,18 @@ _tui_init_i18n() {
         [diag_kbd]="Teclado"
         [diag_wp]="Wallpaper"
         [diag_pkgs]="Paquetes"
+        [diag_sudo]="Sudo"
         [paru_ok]="Instalado"
         [paru_miss]="No detectado (se instalará si se activa)"
+        [sudo_mode_askpass]="sudo -A (%s)"
+        [sudo_mode_tty]="sudo (terminal)"
+        [sudo_mode_pkexec]="pkexec (Polkit)"
+        [sudo_mode_none]="No disponible"
+        [non_arch_title]="INSTALACIÓN CANCELADA — DISTRO NO COMPATIBLE"
+        [non_arch_body1]="CripertoOS requiere Arch Linux o una distribución basada en Arch (pacman)."
+        [non_arch_body2]="Detectado en /etc/os-release:"
+        [non_arch_body3]="No se realizaron cambios. Solo es compatible con Arch / CachyOS / EndeavourOS / etc."
+        [arch_bad_tag]="[NO ARCH]"
         [wp_default]="Sin wallpaper previo (usará default CripertoOS)"
         [opt_title]="OPCIONES DE INSTALACIÓN"
         [opt_qs]="Paquete Quickshell"
@@ -200,8 +210,18 @@ _tui_init_i18n() {
         [diag_kbd]="Keyboard"
         [diag_wp]="Wallpaper"
         [diag_pkgs]="Packages"
+        [diag_sudo]="Sudo"
         [paru_ok]="Installed"
         [paru_miss]="Not found (will install if enabled)"
+        [sudo_mode_askpass]="sudo -A (%s)"
+        [sudo_mode_tty]="sudo (terminal)"
+        [sudo_mode_pkexec]="pkexec (Polkit)"
+        [sudo_mode_none]="Unavailable"
+        [non_arch_title]="INSTALL CANCELLED — UNSUPPORTED DISTRO"
+        [non_arch_body1]="CripertoOS requires Arch Linux or an Arch-based distribution (pacman)."
+        [non_arch_body2]="Detected in /etc/os-release:"
+        [non_arch_body3]="No changes were made. Only Arch / CachyOS / EndeavourOS / etc. are supported."
+        [arch_bad_tag]="[NOT ARCH]"
         [wp_default]="No prior DE wallpaper (will use CripertoOS default)"
         [opt_title]="INSTALLATION OPTIONS"
         [opt_qs]="Quickshell package"
@@ -590,6 +610,8 @@ _tui_check_min_size() {
 # ── Diagnóstico cacheado para TUI ─────────────────────────────────────────────
 TUI_DIAG_READY=0
 TUI_DIAG_DISTRO="Arch Linux"
+TUI_DIAG_ARCH_OK=1
+TUI_DIAG_PRIV_STR="sudo (terminal)"
 TUI_DIAG_DE="TTY"
 TUI_DIAG_PARU=0
 TUI_DIAG_MON_COUNT=0
@@ -683,10 +705,20 @@ _tui_collect_diagnostics() {
     fi
     TUI_DIAG_READY=1
 
-    if [[ -r /etc/os-release ]]; then
-        local pname=""
-        pname="$(awk -F= '$1=="PRETTY_NAME"{gsub(/"/, "", $2); print $2; exit}' /etc/os-release 2>/dev/null || true)"
-        [[ -n "$pname" ]] && TUI_DIAG_DISTRO="$pname"
+    _detect_distro_info || true
+    TUI_DIAG_DISTRO="$DISTRO_PRETTY"
+    TUI_DIAG_ARCH_OK="$DISTRO_IS_ARCH"
+
+    if _user_can_sudo; then
+        if _detect_sudo_askpass; then
+            TUI_DIAG_PRIV_STR="$(printf "$(_t sudo_mode_askpass)" "${SUDO_ASKPASS_LABEL:-askpass}")"
+        else
+            TUI_DIAG_PRIV_STR="$(_t sudo_mode_tty)"
+        fi
+    elif command -v pkexec >/dev/null 2>&1; then
+        TUI_DIAG_PRIV_STR="$(_t sudo_mode_pkexec)"
+    else
+        TUI_DIAG_PRIV_STR="$(_t sudo_mode_none)"
     fi
 
     TUI_DIAG_DE="${XDG_CURRENT_DESKTOP:-${DESKTOP_SESSION:-TTY}}"
@@ -753,6 +785,73 @@ _tui_collect_diagnostics() {
         QS_PKG_MODE="bin"
     fi
     _tui_refresh_pkg_preview
+}
+
+_tui_modal_non_arch() {
+    _detect_distro_info || true
+    while true; do
+        if ! _tui_check_min_size; then
+            _tui_read_key; local k="$_TUI_KEY"
+            [[ "$k" == "RESIZE" ]] && continue
+            return 0
+        fi
+        _tui_paint_bg "nonarch"
+        local bw=$((TUI_COLS - 8))
+        [[ "$bw" -gt 84 ]] && bw=84
+        local left=$(( (TUI_COLS - bw) / 2 + 1 ))
+        local inner=$((bw - 4))
+        local r=6
+
+        _tui_goto "$r" "$left"
+        printf '%s%s┌%s┐%s' "$TC_SURF" "$TC_FAIL" "$(_tui_repeat '─' $((bw - 2)))" "$TC_RST"
+        r=$((r + 1))
+
+        local title="$(_tui_trunc "✖ $(_t non_arch_title)" "$inner")"
+        _tui_goto "$r" "$left"
+        printf '%s│%s %s%s%s %s│%s' \
+            "$TC_SURF$TC_FAIL" "$TC_FAIL$TC_BOLD" "$title" \
+            "$(_tui_repeat ' ' $((inner - ${#title})))" \
+            "$TC_RST$TC_SURF" "$TC_FAIL" "$TC_RST"
+        r=$((r + 1))
+
+        _tui_goto "$r" "$left"
+        printf '%s%s├%s┤%s' "$TC_SURF" "$TC_FAIL" "$(_tui_repeat '─' $((bw - 2)))" "$TC_RST"
+        r=$((r + 1))
+
+        local det="${DISTRO_PRETTY:-?} (ID=${DISTRO_ID:-?}${DISTRO_ID_LIKE:+, ID_LIKE=$DISTRO_ID_LIKE})"
+        local -a body=(
+            ""
+            "$(_t non_arch_body1)"
+            ""
+            "$(_t non_arch_body2) $det"
+            ""
+            "$(_t non_arch_body3)"
+            ""
+        )
+        local bl col
+        for bl in "${body[@]}"; do
+            local tbl="$(_tui_trunc "$bl" "$inner")"
+            col="$TC_TXT"
+            [[ "$bl" == *"$det"* && -n "$det" ]] && col="$TC_WARN$TC_BOLD"
+            _tui_goto "$r" "$left"
+            printf '%s%s│%s %s%s%s %s│%s' \
+                "$TC_SURF" "$TC_FAIL" "$col" "$tbl" \
+                "$(_tui_repeat ' ' $((inner - ${#tbl})))" \
+                "$TC_SURF" "$TC_FAIL" "$TC_RST"
+            r=$((r + 1))
+        done
+
+        _tui_goto "$r" "$left"
+        printf '%s%s└%s┘%s' "$TC_SURF" "$TC_FAIL" "$(_tui_repeat '─' $((bw - 2)))" "$TC_RST"
+        _tui_draw_footer_bar "$bw" "$left" "$(_t nav_issues)"
+
+        local key
+        _tui_read_key; key="$_TUI_KEY"
+        case "$key" in
+            RESIZE) ;;
+            ENTER|SPACE|ESC|CHAR:q|CHAR:Q|QUIT) return 0 ;;
+        esac
+    done
 }
 
 # ── Modales y Pantallas TUI ───────────────────────────────────────────────────
@@ -1062,6 +1161,17 @@ _tui_screen_confirm_install() {
         _tui_draw_plan_row "$r" "$left" "$inner" "$(_t conf_k_notes)" "[ AUTO ]" "$TC_ACC" "$(_t conf_v_notes)"
         r=$((r + 1))
 
+        local priv_bdg="[ TTY ]" priv_col="$TC_MUTED"
+        if [[ "$TUI_DIAG_PRIV_STR" == *"sudo -A"* ]]; then
+            priv_bdg="[ sudo -A ]"
+            priv_col="$TC_OK"
+        elif [[ "$TUI_DIAG_PRIV_STR" == *"pkexec"* ]]; then
+            priv_bdg="[ pkexec ]"
+            priv_col="$TC_WARN"
+        fi
+        _tui_draw_plan_row "$r" "$left" "$inner" "$(_t diag_sudo)" "$priv_bdg" "$priv_col" "$TUI_DIAG_PRIV_STR"
+        r=$((r + 1))
+
         _tui_goto "$r" "$left"
         printf '%s%s├%s┤%s' "$TC_SURF" "$TC_ACC" "$(_tui_repeat '─' $((bw - 2)))" "$TC_RST"
         r=$((r + 1))
@@ -1172,14 +1282,14 @@ _tui_screen_install_wizard() {
 
         local paru_str="$([[ "$TUI_DIAG_PARU" -eq 1 ]] && _t paru_ok || _t paru_miss)"
         local wp_str="${TUI_DIAG_WP:-$(_t wp_default)}"
-        [[ "${#wp_str}" -gt 48 ]] && wp_str="…${wp_str: -47}"
+        [[ "${#wp_str}" -gt 32 ]] && wp_str="…${wp_str: -31}"
         local pkg_diag="repo: $TUI_DIAG_REPO_CNT | AUR: $TUI_DIAG_AUR_CNT | ok: $TUI_DIAG_INST_CNT"
 
         local -a dlines=(
             "$(_t diag_distro): $TUI_DIAG_DISTRO   │   $(_t diag_de): $TUI_DIAG_DE"
             "$(_t diag_paru): $paru_str   │   $(_t diag_kbd): $TUI_DIAG_KBD"
             "$(_t diag_mons): $TUI_DIAG_MON_SUMMARY   │   $(_t diag_pkgs): $pkg_diag"
-            "$(_t diag_wp): $wp_str"
+            "$(_t diag_sudo): $TUI_DIAG_PRIV_STR   │   $(_t diag_wp): $wp_str"
         )
         local dl
         for dl in "${dlines[@]}"; do
@@ -1426,13 +1536,32 @@ _tui_render_exec_header() {
 }
 
 _tui_prepare_sudo_before_exec() {
-    # Si el comando necesita elevación y sudo aún no tiene ticket en caché,
-    # autenticamos fuera de DECSTBM para un prompt limpio.
-    if _user_can_sudo && ! sudo -n true 2>/dev/null && [[ -z "${SUDO_ASKPASS:-}" ]]; then
-        _tui_leave_alt_screen
-        printf '\n  %s%s%s\n\n' "$TC_ACC" "$(_t sudo_prep)" "$TC_RST"
+    # Si hay askpass gráfico disponible, intentamos sudo -A primero sin abandonar alt-screen.
+    # Solo salimos al prompt clásico de terminal si no hay askpass gráfico o si fue cancelado.
+    if _user_can_sudo; then
+        if _detect_sudo_askpass; then
+            if sudo -A -v 2>/dev/null; then
+                PRIV_MODE="sudo-askpass"
+                _start_sudo_keepalive
+                return 0
+            fi
+        fi
+        if ! sudo -n true 2>/dev/null; then
+            _tui_leave_alt_screen
+            printf '\n  %s%s%s\n\n' "$TC_ACC" "$(_t sudo_prep)" "$TC_RST"
+            sudo -v || true
+            if sudo -n true 2>/dev/null; then
+                PRIV_MODE="sudo"
+                _start_sudo_keepalive
+            else
+                _init_privilege_escalation || true
+            fi
+            _tui_enter_alt_screen
+        else
+            _init_privilege_escalation || true
+        fi
+    else
         _init_privilege_escalation || true
-        _tui_enter_alt_screen
     fi
 }
 
@@ -1987,6 +2116,10 @@ _tui_sim_uninstall_pipeline() {
 
 _tui_run_install_pipeline() {
     _reset_log_counters
+    if [[ "${TEST_MODE:-0}" -ne 1 ]] && ! _detect_distro_info; then
+        _tui_modal_non_arch
+        return 1
+    fi
     if [[ "${TEST_MODE:-0}" -eq 1 ]]; then
         _tui_start_exec_surface "[TEST] $(_t exec_running)" 9
         _tui_sim_install_pipeline
@@ -2346,6 +2479,10 @@ _tui_screen_home() {
         if [[ "$key" == "ENTER" || "$key" == "SPACE" ]]; then
             case "${opt_ids[$sel]}" in
                 install)
+                    if ! _detect_distro_info; then
+                        _tui_modal_non_arch
+                        continue
+                    fi
                     if _tui_screen_install_wizard; then
                         _tui_run_install_pipeline
                         return $?

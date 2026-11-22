@@ -70,6 +70,12 @@ SYS_WALL_DIR="${SYS_WALL_DIR:-/usr/share/wallpapers/criperto}"
 
 PRIV_MODE=""
 SUDO_KEEPALIVE_PID=""
+SUDO_ASKPASS_LABEL=""
+SUDO_ASKPASS_TMP=""
+DISTRO_PRETTY="Desconocida"
+DISTRO_ID=""
+DISTRO_ID_LIKE=""
+DISTRO_IS_ARCH=0
 
 FAIL_COUNT=0
 WARN_COUNT=0
@@ -190,16 +196,95 @@ _assert_non_root() {
     fi
 }
 
+# ── Validación de distribución basada en Arch (/etc/os-release) ───────────────
+_detect_distro_info() {
+    local os_rel="${OS_RELEASE_FILE:-/etc/os-release}"
+    DISTRO_PRETTY="Desconocida"
+    DISTRO_ID=""
+    DISTRO_ID_LIKE=""
+    DISTRO_IS_ARCH=0
+
+    [[ -r "$os_rel" ]] || return 1
+
+    local pname="" name="" id_val="" id_like_val=""
+    local line k v
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        [[ -z "$line" || "$line" == \#* || "$line" != *=* ]] && continue
+        k="${line%%=*}"
+        v="${line#*=}"
+        v="${v%$'\r'}"
+        if [[ "$v" == \"*\" && "$v" == *\" ]]; then
+            v="${v:1:${#v}-2}"
+        elif [[ "$v" == \'*\' && "$v" == *\' ]]; then
+            v="${v:1:${#v}-2}"
+        fi
+        case "$k" in
+            PRETTY_NAME) pname="$v" ;;
+            NAME)        name="$v" ;;
+            ID)          id_val="${v,,}" ;;
+            ID_LIKE)     id_like_val="${v,,}" ;;
+        esac
+    done < "$os_rel"
+
+    DISTRO_ID="$id_val"
+    DISTRO_ID_LIKE="$id_like_val"
+    DISTRO_PRETTY="${pname:-${name:-${id_val:-Desconocida}}}"
+
+    case " $id_val $id_like_val " in
+        *" arch "*|*" archlinux "*|*" archarm "*|*" arch32 "*)
+            DISTRO_IS_ARCH=1
+            return 0
+            ;;
+    esac
+    case "$id_val" in
+        arch|archlinux|archarm|arch32|cachyos|endeavouros|manjaro|manjaro-arm|garuda|artix|arcolinux|archcraft|rebornos|parabola|hyperbola|archbang|blackarch|xerolinux|blendos)
+            DISTRO_IS_ARCH=1
+            return 0
+            ;;
+    esac
+    return 1
+}
+
+_assert_arch_distro() {
+    if _detect_distro_info; then
+        return 0
+    fi
+    printf "\n  ${C_RED}[ERROR]${C_RST} Distribución no compatible: %s\n" "$DISTRO_PRETTY" >&2
+    printf "  Verificado en %s → ID=%s%s\n" \
+        "${OS_RELEASE_FILE:-/etc/os-release}" \
+        "${DISTRO_ID:-desconocido}" \
+        "${DISTRO_ID_LIKE:+, ID_LIKE=$DISTRO_ID_LIKE}" >&2
+    printf "  CripertoOS requiere Arch Linux o una distribución basada en Arch (pacman).\n" >&2
+    printf "  Instalación cancelada.\n\n" >&2
+    return 1
+}
+
 # ── Escalado de privilegios unificado (sudo -A / sudo / pkexec) ──────────────
 _detect_sudo_askpass() {
     [[ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]] || return 1
+    command -v sudo >/dev/null 2>&1 || return 1
+
     if [[ -n "${SUDO_ASKPASS:-}" && -x "${SUDO_ASKPASS:-}" ]]; then
+        [[ -z "$SUDO_ASKPASS_LABEL" ]] && SUDO_ASKPASS_LABEL="$(basename "$SUDO_ASKPASS")"
         return 0
     fi
+
+    local sudo_conf="${SUDO_CONF_FILE:-/etc/sudo.conf}"
+    if [[ -r "$sudo_conf" ]]; then
+        local conf_ap=""
+        conf_ap="$(awk '/^[[:space:]]*Path[[:space:]]+askpass[[:space:]]+/ { print $3; exit }' "$sudo_conf" 2>/dev/null || true)"
+        if [[ -n "$conf_ap" && -x "$conf_ap" ]]; then
+            export SUDO_ASKPASS="$conf_ap"
+            SUDO_ASKPASS_LABEL="$(basename "$conf_ap")"
+            return 0
+        fi
+    fi
+
     local cand resolved=""
     for cand in \
         ksshaskpass \
         /usr/lib/ssh/ksshaskpass \
+        /usr/bin/ksshaskpass \
         cosmic-askpass \
         gnome-ssh-askpass \
         /usr/lib/seahorse/ssh-askpass \
@@ -217,7 +302,41 @@ _detect_sudo_askpass() {
         fi
         if [[ -n "$resolved" && -x "$resolved" ]]; then
             export SUDO_ASKPASS="$resolved"
+            SUDO_ASKPASS_LABEL="$(basename "$resolved")"
             return 0
+        fi
+    done
+
+    # Fallback gráfico liviano cuando kdialog / zenity / yad están instalados
+    if [[ -n "${SUDO_ASKPASS_TMP:-}" && -x "${SUDO_ASKPASS_TMP:-}" ]]; then
+        export SUDO_ASKPASS="$SUDO_ASKPASS_TMP"
+        return 0
+    fi
+    local gui_tool="" gui_bin=""
+    for gui_tool in kdialog zenity yad; do
+        gui_bin="$(command -v "$gui_tool" 2>/dev/null || true)"
+        if [[ -n "$gui_bin" && -x "$gui_bin" ]]; then
+            local wrapper=""
+            wrapper="$(mktemp /tmp/criperto-askpass.XXXXXX 2>/dev/null || true)"
+            if [[ -n "$wrapper" ]]; then
+                case "$gui_tool" in
+                    kdialog)
+                        printf '#!/usr/bin/env bash\nexec %q --password "${1:-Contraseña de administrador (sudo):}" --title "CripertoOS — sudo"\n' "$gui_bin" > "$wrapper"
+                        ;;
+                    zenity)
+                        printf '#!/usr/bin/env bash\nexec %q --password --title="CripertoOS — sudo"\n' "$gui_bin" > "$wrapper"
+                        ;;
+                    yad)
+                        printf '#!/usr/bin/env bash\nexec %q --entry --hide-text --title="CripertoOS — sudo" --text="${1:-Contraseña de administrador (sudo):}"\n' "$gui_bin" > "$wrapper"
+                        ;;
+                esac
+                chmod 700 "$wrapper"
+                SUDO_ASKPASS_TMP="$wrapper"
+                SUDO_ASKPASS_LABEL="$gui_tool"
+                export SUDO_ASKPASS="$wrapper"
+                trap _cleanup_on_exit EXIT INT TERM
+                return 0
+            fi
         fi
     done
     return 1
@@ -247,6 +366,10 @@ _stop_sudo_keepalive() {
 
 _cleanup_on_exit() {
     _stop_sudo_keepalive
+    if [[ -n "${SUDO_ASKPASS_TMP:-}" ]]; then
+        rm -f "$SUDO_ASKPASS_TMP" 2>/dev/null || true
+        SUDO_ASKPASS_TMP=""
+    fi
     if declare -F _tui_cleanup >/dev/null 2>&1; then
         _tui_cleanup
     fi
@@ -273,11 +396,14 @@ _init_privilege_escalation() {
 
     if _user_can_sudo; then
         if _detect_sudo_askpass; then
+            log_info "Askpass gráfico disponible → usando 'sudo -A' (${SUDO_ASKPASS_LABEL:-$SUDO_ASKPASS})"
             if sudo -A -v 2>/dev/null; then
                 PRIV_MODE="sudo-askpass"
                 _start_sudo_keepalive
-                log_ok "Autenticación sudo (-A askpass: $SUDO_ASKPASS) activa"
+                log_ok "Autenticación sudo (-A askpass: ${SUDO_ASKPASS_LABEL:-$SUDO_ASKPASS}) activa"
                 return 0
+            else
+                log_warn "sudo -A cancelado o falló; usando sudo interactivo en terminal"
             fi
         fi
         if sudo -v; then
@@ -432,6 +558,10 @@ main() {
         _tui_sim_install_pipeline
         exit $?
     fi
+
+    _assert_arch_distro || exit 1
+    _detect_distro_info || true
+    log_ok "Distribución Arch compatible detectada (/etc/os-release): $DISTRO_PRETTY"
 
     phase_pkgs
     phase_repos
