@@ -90,6 +90,9 @@ _uninstall_restore_gsettings() {
     cur="$(gsettings get org.gnome.desktop.interface icon-theme 2>/dev/null || true)"
     [[ "$cur" == "'WhiteSur-dark'" ]] && gsettings reset org.gnome.desktop.interface icon-theme 2>/dev/null || true
 
+    cur="$(gsettings get org.gnome.desktop.interface color-scheme 2>/dev/null || true)"
+    [[ "$cur" == "'prefer-dark'" ]] && gsettings reset org.gnome.desktop.interface color-scheme 2>/dev/null || true
+
     cur="$(gsettings get org.gnome.desktop.interface font-name 2>/dev/null || true)"
     [[ "$cur" == "'Google Sans 12'" ]] && gsettings reset org.gnome.desktop.interface font-name 2>/dev/null || true
 

@@ -103,7 +103,7 @@ _snapshot_preinstall_gsettings() {
     mkdir -p "$CRIPERTO_STATE_DIR"
     : > "$PREV_GSETTINGS_FILE"
     local k val
-    for k in gtk-theme icon-theme cursor-theme font-name document-font-name monospace-font-name; do
+    for k in gtk-theme icon-theme cursor-theme color-scheme font-name document-font-name monospace-font-name; do
         val="$(gsettings get org.gnome.desktop.interface "$k" 2>/dev/null || true)"
         [[ -n "$val" ]] && printf '%s=%s\n' "$k" "$val" >> "$PREV_GSETTINGS_FILE"
     done
