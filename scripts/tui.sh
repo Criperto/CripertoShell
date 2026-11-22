@@ -1959,9 +1959,32 @@ _tui_run_verify_pipeline() {
     return "$vrc"
 }
 
+_tui_is_installed() {
+    if [[ -f "$XDG_STATE_HOME/criperto-os/manifest.tsv" || \
+          -f "$XDG_STATE_HOME/criperto-os/initialized" || \
+          -d "$XDG_STATE_HOME/criperto-os/baseline" || \
+          -f "$XDG_CONFIG_HOME/quickshell/CripertoShell/shell.qml" || \
+          -x "$SYS_LOCAL_BIN/criperto-user-init" ]]; then
+        return 0
+    fi
+    return 1
+}
+
 _tui_screen_home() {
     local sel=0
     while true; do
+        local -a opt_ids=("install" "verify")
+        local -a opt_labels=("1) $(_t menu_install)" "2) $(_t menu_verify)")
+        if _tui_is_installed; then
+            opt_ids+=("uninstall" "quit")
+            opt_labels+=("3) $(_t menu_uninstall)" "4) $(_t menu_quit)")
+        else
+            opt_ids+=("quit")
+            opt_labels+=("3) $(_t menu_quit)")
+        fi
+        local opt_cnt="${#opt_ids[@]}"
+        [[ "$sel" -ge "$opt_cnt" ]] && sel=$((opt_cnt - 1))
+
         if ! _tui_check_min_size; then
             _tui_read_key; local k="$_TUI_KEY"
             [[ "$k" == "RESIZE" ]] && continue
@@ -1996,27 +2019,21 @@ _tui_screen_home() {
         printf '%s%s├%s┤%s' "$TC_SURF" "$TC_BORDER" "$(_tui_repeat '─' $((bw - 2)))" "$TC_RST"
         r=$((r + 1))
 
-        local -a opts=(
-            "1) $(_t menu_install)"
-            "2) $(_t menu_verify)"
-            "3) $(_t menu_uninstall)"
-            "4) $(_t menu_quit)"
-        )
         local i
-        for ((i = 0; i < 4; i++)); do
-            local ot="$(_tui_trunc "  ${opts[$i]}" "$inner")"
+        for ((i = 0; i < opt_cnt; i++)); do
+            local ot="$(_tui_trunc "  ${opt_labels[$i]}" "$inner")"
             _tui_goto "$r" "$left"
             if [[ "$i" -eq "$sel" ]]; then
                 if [[ "$i" -eq 0 ]]; then
-                    printf '%s│%s %s%s%s %s│%s' \
+                    printf '%s│%s %s%s%s%s %s│%s' \
                         "$TC_SURF$TC_BORDER" "$TC_ACC_BG$TC_INK$TC_BOLD" \
                         "$ot" "$(_tui_repeat ' ' $((inner - ${#ot})))" \
-                        "$TC_RST" "$TC_SURF$TC_BORDER" "$TC_RST"
+                        "$TC_RST$TC_SURF" "" "$TC_BORDER" "$TC_RST"
                 else
                     printf '%s│%s%s▌%s%s%s%s %s│%s' \
                         "$TC_ELEV$TC_BORDER" "$TC_ELEV$TC_ACC" "$TC_BOLD" "$TC_TXT" \
                         "$ot" "$(_tui_repeat ' ' $((inner - ${#ot})))" \
-                        "$TC_RST" "$TC_ELEV$TC_BORDER" "$TC_RST"
+                        "$TC_RST$TC_ELEV" "$TC_BORDER" "$TC_RST"
                 fi
             else
                 printf '%s%s│%s %s%s%s %s│%s' "$TC_SURF" "$TC_BORDER" "$TC_TXT" "$ot" "$(_tui_repeat ' ' $((inner - ${#ot})))" "$TC_SURF" "$TC_BORDER" "$TC_RST"
@@ -2032,32 +2049,33 @@ _tui_screen_home() {
         _tui_read_key; key="$_TUI_KEY"
         case "$key" in
             RESIZE) ;;
-            UP|CHAR:k)       sel=$(( (sel + 3) % 4 )) ;;
-            DOWN|CHAR:j|TAB) sel=$(( (sel + 1) % 4 )) ;;
+            UP|CHAR:k)       sel=$(( (sel + opt_cnt - 1) % opt_cnt )) ;;
+            DOWN|CHAR:j|TAB) sel=$(( (sel + 1) % opt_cnt )) ;;
             CHAR:l|CHAR:L)   _tui_toggle_lang ;;
             CHAR:1) sel=0; key="ENTER" ;;
-            CHAR:2) sel=1; key="ENTER" ;;
-            CHAR:3) sel=2; key="ENTER" ;;
-            CHAR:4|ESC|CHAR:q|CHAR:Q|QUIT) return 0 ;;
+            CHAR:2) [[ "$opt_cnt" -ge 2 ]] && { sel=1; key="ENTER"; } ;;
+            CHAR:3) [[ "$opt_cnt" -ge 3 ]] && { sel=2; key="ENTER"; } ;;
+            CHAR:4) [[ "$opt_cnt" -ge 4 ]] && { sel=3; key="ENTER"; } ;;
+            ESC|CHAR:q|CHAR:Q|QUIT) return 0 ;;
         esac
 
         if [[ "$key" == "ENTER" || "$key" == "SPACE" ]]; then
-            case "$sel" in
-                0)
+            case "${opt_ids[$sel]}" in
+                install)
                     if _tui_screen_install_wizard; then
                         _tui_run_install_pipeline
                         return $?
                     fi
                     ;;
-                1)
+                verify)
                     _tui_run_verify_pipeline || true
                     ;;
-                2)
+                uninstall)
                     if _tui_screen_uninstall; then
                         return 0
                     fi
                     ;;
-                3)
+                quit)
                     return 0
                     ;;
             esac
