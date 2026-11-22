@@ -1117,8 +1117,48 @@ _wp_kde_is_dark() {
     return 1
 }
 
+_wp_kde_dbus_query() {
+    local target_home="$1"
+    local prefer_dark="$2"
+    local out="" cand="" resolved="" cmd=""
+
+    for cmd in qdbus6 qdbus; do
+        if command -v "$cmd" >/dev/null 2>&1; then
+            out="$(timeout 2 "$cmd" org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.wallpaper 0 2>/dev/null || true)"
+            if [[ -n "$out" ]]; then
+                cand="$(sed -nE 's/^Image:[[:space:]]*(.+)$/\1/p' <<<"$out" | head -n1 | tr -d '\r' || true)"
+                if [[ -n "$cand" ]]; then
+                    resolved="$(_wp_resolve_candidate "$cand" "$target_home" "$prefer_dark" || true)"
+                    if [[ -n "$resolved" ]]; then
+                        printf '%s\n' "$resolved"
+                        return 0
+                    fi
+                fi
+            fi
+            break
+        fi
+    done
+
+    if command -v gdbus >/dev/null 2>&1; then
+        out="$(timeout 2 gdbus call --session --dest org.kde.plasmashell --object-path /PlasmaShell --method org.kde.PlasmaShell.wallpaper 0 2>/dev/null || true)"
+        if [[ -n "$out" ]]; then
+            cand="$(sed -nE "s/.*'Image':[[:space:]]*<'([^']+)'>.*/\\1/p" <<<"$out" | head -n1 || true)"
+            if [[ -n "$cand" ]]; then
+                resolved="$(_wp_resolve_candidate "$cand" "$target_home" "$prefer_dark" || true)"
+                if [[ -n "$resolved" ]]; then
+                    printf '%s\n' "$resolved"
+                    return 0
+                fi
+            fi
+        fi
+    fi
+
+    return 1
+}
+
 _wp_detect_kde() {
     local target_home="$1"
+    local use_active_env="${2:-0}"
     local applets="$target_home/.config/plasma-org.kde.plasma.desktop-appletsrc"
     local kdeglobals="$target_home/.config/kdeglobals"
     local has_kde=0
@@ -1129,29 +1169,87 @@ _wp_detect_kde() {
     local prefer_dark=0
     _wp_kde_is_dark "$target_home" && prefer_dark=1
 
+    # 0) Sesión Plasma viva vía D-Bus (refleja el wallpaper exacto en pantalla 0 aunque haya múltiples containments)
+    if [[ "$use_active_env" -eq 1 ]]; then
+        local dbus_wp=""
+        dbus_wp="$(_wp_kde_dbus_query "$target_home" "$prefer_dark" || true)"
+        if [[ -n "$dbus_wp" ]]; then
+            printf '%s\n' "$dbus_wp"
+            return 0
+        fi
+    fi
+
     local content=""
     content="$(_wp_read_file "$target_home" "$applets")"
 
-    # 1) Imagen explícita en org.kde.image (priorizando [Containments][...][Wallpaper][org.kde.image][General])
-    local in_img_sec=0 line val resolved
-    while IFS= read -r line; do
-        if [[ "$line" =~ ^\[.*\]$ ]]; then
-            if [[ "$line" == *"[Wallpaper][org.kde.image][General]"* ]]; then
-                in_img_sec=1
-            else
-                in_img_sec=0
-            fi
-            continue
+    # 1) Imagen explícita en containments priorizando pantalla primaria activa (lastScreen=0, formfactor=0)
+    local val resolved
+    while IFS= read -r val; do
+        [[ -n "$val" ]] || continue
+        resolved="$(_wp_resolve_candidate "$val" "$target_home" "$prefer_dark" || true)"
+        if [[ -n "$resolved" ]]; then
+            printf '%s\n' "$resolved"
+            return 0
         fi
-        if [[ "$in_img_sec" -eq 1 && "$line" == Image=* ]]; then
-            val="${line#Image=}"
-            resolved="$(_wp_resolve_candidate "$val" "$target_home" "$prefer_dark" || true)"
-            if [[ -n "$resolved" ]]; then
-                printf '%s\n' "$resolved"
-                return 0
-            fi
-        fi
-    done <<< "$content"
+    done < <(awk '
+        function flush_rank() { }
+        /^\[/ {
+            sec = $0
+            cur_c = ""
+            wp_plug = ""
+            if (match(sec, /^\[Containments\]\[([0-9]+)\]/, m)) {
+                cur_c = m[1]
+                c_seen[cur_c] = 1
+                if (sec ~ /\[Wallpaper\]\[[^]]+\]\[General\]$/) {
+                    match(sec, /\[Wallpaper\]\[([^]]+)\]\[General\]$/, pm)
+                    wp_plug = pm[1]
+                }
+            }
+            next
+        }
+        cur_c != "" && index($0, "=") > 0 {
+            k = $0; sub(/=.*/, "", k)
+            v = $0; sub(/^[^=]+=/, "", v)
+            gsub(/\r$/, "", v)
+            if (sec ~ /^\[Containments\]\[[0-9]+\]$/) {
+                if (k == "lastScreen") ls[cur_c] = int(v + 0)
+                else if (k == "formfactor") ff[cur_c] = int(v + 0)
+                else if (k == "activityId") act[cur_c] = v
+                else if (k == "wallpaperplugin") defplug[cur_c] = v
+            } else if (wp_plug != "" && k == "Image" && v != "") {
+                img[cur_c SUBSEP wp_plug] = v
+                if (first_img[cur_c] == "") first_img[cur_c] = v
+            }
+        }
+        END {
+            n = 0
+            for (c in c_seen) {
+                scr = (c in ls) ? ls[c] : -99
+                frm = (c in ff) ? ff[c] : 99
+                dp = (c in defplug) ? defplug[c] : "org.kde.image"
+                im = ((c SUBSEP dp) in img) ? img[c SUBSEP dp] : (((c SUBSEP "org.kde.image") in img) ? img[c SUBSEP "org.kde.image"] : first_img[c])
+                if (im == "") continue
+                if (scr == 0 && frm == 0 && act[c] != "") tier = 1
+                else if (scr == 0 && frm == 0) tier = 2
+                else if (scr >= 0 && frm == 0) tier = 3
+                else if (frm == 0) tier = 4
+                else tier = 5
+                # Preferir tier menor, y containment ID mayor en empate (último configurado)
+                key = sprintf("%d\t%09d\t%s", tier, 999999999 - int(c + 0), im)
+                out[++n] = key
+            }
+            # Bubble sort simple (pocos containments)
+            for (i = 1; i <= n; i++) {
+                for (j = i + 1; j <= n; j++) {
+                    if (out[j] < out[i]) { tmp = out[i]; out[i] = out[j]; out[j] = tmp }
+                }
+            }
+            for (i = 1; i <= n; i++) {
+                split(out[i], parts, "\t")
+                print parts[3]
+            }
+        }
+    ' <<<"$content" 2>/dev/null || true)
 
     # 2) Fallback: cualquier Image= o SlidePaths= en el appletsrc (ej. org.kde.slideshow)
     while IFS= read -r val; do
@@ -1470,7 +1568,7 @@ _detect_de_wallpaper() {
     for d in "${order[@]}"; do
         case "$d" in
             hyprland) wp="$(_wp_detect_hyprland "$target_home" "$use_active_env" || true)" ;;
-            kde)      wp="$(_wp_detect_kde "$target_home" || true)" ;;
+            kde)      wp="$(_wp_detect_kde "$target_home" "$use_active_env" || true)" ;;
             cosmic)   wp="$(_wp_detect_cosmic "$target_home" || true)" ;;
             gnome)    wp="$(_wp_detect_gnome "$target_home" "$target_user" "$use_active_env" || true)" ;;
             cinnamon) wp="$(_wp_detect_cinnamon "$target_home" "$target_user" "$use_active_env" || true)" ;;
