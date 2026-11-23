@@ -2286,12 +2286,12 @@ _tui_sim_install_pipeline() {
 
     log_step "[DRY-RUN] Fase 2: Repositorios (CripertoShell & Hyprland-config)"
     log_ok "Simulado: ~/.config/quickshell/CripertoShell (solo árbol CripertoShell + bin/qs-helper)"
-    log_ok "Simulado: ~/.config/hypr actualizado sin sobrescribir *.local"
+    log_ok "Simulado: ~/.config/hypr actualizado sin sobrescribir local/*.local.lua"
     _tui_sim_pause
 
     log_step "[DRY-RUN] Fase 2b: Monitores y distribución de teclado"
-    log_ok "Simulado: monitors.lua / workspaces.lua (primario índice ${TUI_PRIMARY_MON_IDX:-0})"
-    log_ok "Simulado: input.lua alineado con teclado detectado (${TUI_DIAG_KBD:-auto})"
+    log_ok "Simulado: local/monitors.local.lua / local/workspaces.local.lua (primario índice ${TUI_PRIMARY_MON_IDX:-0})"
+    log_ok "Simulado: local/input.local.lua alineado con teclado detectado (${TUI_DIAG_KBD:-auto})"
     _tui_sim_pause
 
     log_step "[DRY-RUN] Fase 3: Dotfiles y enlaces simbólicos"

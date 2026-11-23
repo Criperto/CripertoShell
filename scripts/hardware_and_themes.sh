@@ -485,9 +485,10 @@ _configure_hypr_monitors_and_workspaces() {
         done
     } >"$tmp_ws"
 
-    _backup_and_replace_lua "$tmp_mon" "$hypr_dir/monitors.lua"
-    _backup_and_replace_lua "$tmp_ws"  "$hypr_dir/workspaces.lua"
-    log_ok "Generado $hypr_dir/monitors.lua y $hypr_dir/workspaces.lua ($count monitor(es))"
+    mkdir -p "$hypr_dir/local"
+    _backup_and_replace_lua "$tmp_mon" "$hypr_dir/local/monitors.local.lua"
+    _backup_and_replace_lua "$tmp_ws"  "$hypr_dir/local/workspaces.local.lua"
+    log_ok "Generado $hypr_dir/local/monitors.local.lua y $hypr_dir/local/workspaces.local.lua ($count monitor(es))"
 }
 
 _reorder_layouts_active_first() {
@@ -791,10 +792,16 @@ _detect_keyboard_layout() {
 
 _configure_hypr_input_layout() {
     log_step "Detectando distribución de teclado para Hyprland"
-    local input_lua="$XDG_CONFIG_HOME/hypr/input.lua"
+    local hypr_dir="$XDG_CONFIG_HOME/hypr"
+    local input_base="$hypr_dir/input.lua"
+    local input_lua="$hypr_dir/local/input.local.lua"
     if [[ ! -f "$input_lua" ]]; then
-        log_warn "No se encontró $input_lua; omitiendo actualización de teclado"
-        return 0
+        if [[ ! -f "$input_base" ]]; then
+            log_warn "No se encontró $input_base; omitiendo actualización de teclado"
+            return 0
+        fi
+        mkdir -p "$hypr_dir/local"
+        cp -f "$input_base" "$input_lua"
     fi
 
     DETECTED_KBD_BACKEND=""
@@ -817,7 +824,7 @@ _configure_hypr_input_layout() {
     cur_lay="$(awk -F'"' '/^[[:space:]]*kb_layout[[:space:]]*=/ { print $2; exit }' "$input_lua")"
     cur_var="$(awk -F'"' '/^[[:space:]]*kb_variant[[:space:]]*=/ { print $2; exit }' "$input_lua")"
     if [[ "$cur_lay" == "$lay" && "$cur_var" == "$var" ]]; then
-        log_ok "input.lua ya coincide con teclado detectado (${DETECTED_KBD_BACKEND}): kb_layout=\"$lay\" kb_variant=\"$var\""
+        log_ok "local/input.local.lua ya coincide con teclado detectado (${DETECTED_KBD_BACKEND}): kb_layout=\"$lay\" kb_variant=\"$var\""
         return 0
     fi
 
@@ -840,7 +847,7 @@ _configure_hypr_input_layout() {
         { print }
     ' "$input_lua" >"$tmp"
     mv -f "$tmp" "$input_lua"
-    log_ok "Teclado actualizado en input.lua (${DETECTED_KBD_BACKEND}): kb_layout=\"$lay\" kb_variant=\"$var\""
+    log_ok "Teclado actualizado en local/input.local.lua (${DETECTED_KBD_BACKEND}): kb_layout=\"$lay\" kb_variant=\"$var\""
 }
 
 # ── Fase 3: Dotfiles genéricos y symlinks dinámicos ───────────────────────────
@@ -1623,12 +1630,18 @@ simulate_background_cache() {
         [[ -s "$wp_cache/current" ]] || printf '%s\n' "$chosen_wp" > "$wp_cache/current"
         [[ -s "$wp_cache/type" ]]    || printf 'image\n' > "$wp_cache/type"
 
-        if [[ -f "$XDG_CONFIG_HOME/hypr/monitors.lua" ]]; then
+        local mon_lua=""
+        if [[ -f "$XDG_CONFIG_HOME/hypr/local/monitors.local.lua" ]]; then
+            mon_lua="$XDG_CONFIG_HOME/hypr/local/monitors.local.lua"
+        elif [[ -f "$XDG_CONFIG_HOME/hypr/monitors.lua" ]]; then
+            mon_lua="$XDG_CONFIG_HOME/hypr/monitors.lua"
+        fi
+        if [[ -n "$mon_lua" ]]; then
             local mon_out
             while IFS= read -r mon_out; do
                 [[ -n "$mon_out" ]] || continue
                 [[ -s "$wp_cache/current_$mon_out" ]] || printf '%s\n' "$chosen_wp" > "$wp_cache/current_$mon_out"
-            done < <(sed -nE 's/.*(^|[[:space:]\{,])output[[:space:]]*=[[:space:]]*"([^"]+)".*/\2/p' "$XDG_CONFIG_HOME/hypr/monitors.lua" || true)
+            done < <(sed -nE 's/.*(^|[[:space:]\{,])output[[:space:]]*=[[:space:]]*"([^"]+)".*/\2/p' "$mon_lua" || true)
         fi
 
         if [[ ! -s "$XDG_CACHE_HOME/wal/colors.json" || ! -s "$XDG_CACHE_HOME/wal/pywal.kvconfig" || ! -s "$XDG_CACHE_HOME/wal/pywal.svg" || ! -s "$XDG_CACHE_HOME/wal/colors-hyprland.conf" ]]; then
@@ -1778,13 +1791,19 @@ _generate_initial_rembg_mask() {
     if [[ -n "$mask_path" && -f "$mask_path" ]]; then
         printf '%s\n' "$mask_path" > "$wp_cache/current_mask"
         local mon_list=""
-        if [[ -f "$XDG_CONFIG_HOME/hypr/monitors.lua" ]]; then
+        local mon_lua=""
+        if [[ -f "$XDG_CONFIG_HOME/hypr/local/monitors.local.lua" ]]; then
+            mon_lua="$XDG_CONFIG_HOME/hypr/local/monitors.local.lua"
+        elif [[ -f "$XDG_CONFIG_HOME/hypr/monitors.lua" ]]; then
+            mon_lua="$XDG_CONFIG_HOME/hypr/monitors.lua"
+        fi
+        if [[ -n "$mon_lua" ]]; then
             local mon_out
             while IFS= read -r mon_out; do
                 [[ -n "$mon_out" ]] || continue
                 printf '%s\n' "$mask_path" > "$wp_cache/current_mask_$mon_out"
                 mon_list="${mon_list:+$mon_list }$mon_out"
-            done < <(sed -nE 's/.*(^|[[:space:]\{,])output[[:space:]]*=[[:space:]]*"([^"]+)".*/\2/p' "$XDG_CONFIG_HOME/hypr/monitors.lua" || true)
+            done < <(sed -nE 's/.*(^|[[:space:]\{,])output[[:space:]]*=[[:space:]]*"([^"]+)".*/\2/p' "$mon_lua" || true)
         fi
 
         local w_conf="$XDG_CONFIG_HOME/cripertoshell/wallpaper.conf"
@@ -2326,13 +2345,17 @@ _stage_skel_tree() {
         fi
     fi
 
-    # 3) Copiar Hyprland config sin .git ni overrides privados (*.local.lua / user_settings.lua)
+    # 3) Copiar Hyprland config sin .git ni overrides locales (local/, *.local.lua, user_settings.lua)
     if [[ -d "$hypr_src" ]]; then
         mkdir -p "$skel_cfg/hypr"
         tar -C "$hypr_src" \
             --exclude='.git' \
+            --exclude='./local' \
+            --exclude='./local/**' \
             --exclude='*.local.lua' \
             --exclude='./user_settings.lua' \
+            --exclude='./monitors.lua' \
+            --exclude='./workspaces.lua' \
             --exclude='./monitors.conf' \
             --exclude='./workspaces.conf' \
             --exclude='*.bak*' \
