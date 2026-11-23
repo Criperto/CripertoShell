@@ -2169,7 +2169,7 @@ _tui_sim_install_pipeline() {
 
     log_step "[DRY-RUN] Fase 5: Post-instalación y servicios"
     if [[ "${TUI_INSTALL_REMBG:-0}" -eq 1 ]]; then
-        log_ok "Simulado: entorno rembg en ~/.local/share/quickshell/rembg_venv"
+        log_ok "Simulado: entorno rembg + máscara inicial para wallpaper activo (y en futuros cambios)"
     else
         log_info "Simulado: setup rembg omitido"
     fi

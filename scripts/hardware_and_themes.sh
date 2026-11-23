@@ -1626,7 +1626,7 @@ simulate_background_cache() {
             while IFS= read -r mon_out; do
                 [[ -n "$mon_out" ]] || continue
                 [[ -s "$wp_cache/current_$mon_out" ]] || printf '%s\n' "$chosen_wp" > "$wp_cache/current_$mon_out"
-            done < <(sed -nE 's/^[[:space:]]*output[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "$XDG_CONFIG_HOME/hypr/monitors.lua" || true)
+            done < <(sed -nE 's/.*(^|[[:space:]\{,])output[[:space:]]*=[[:space:]]*"([^"]+)".*/\2/p' "$XDG_CONFIG_HOME/hypr/monitors.lua" || true)
         fi
 
         if [[ ! -s "$XDG_CACHE_HOME/wal/colors.json" || ! -s "$XDG_CACHE_HOME/wal/pywal.kvconfig" || ! -s "$XDG_CACHE_HOME/wal/pywal.svg" || ! -s "$XDG_CACHE_HOME/wal/colors-hyprland.conf" ]]; then
@@ -1707,6 +1707,99 @@ phase_themes() {
 }
 
 # ── Fase 5: Post-instalación y servicios ──────────────────────────────────────
+_generate_initial_rembg_mask() {
+    if [[ "${NO_WALLPAPER:-0}" -eq 1 ]]; then
+        log_info "Máscara rembg inicial omitida (--no-wallpaper)"
+        return 0
+    fi
+
+    local qs_dir="$XDG_CONFIG_HOME/quickshell/CripertoShell"
+    local wp_cache="$XDG_CACHE_HOME/qs-wallpaper"
+    local rembg_runner="$qs_dir/scripts/rembg/rembg_runner.py"
+    local rembg_py="$XDG_DATA_HOME/quickshell/rembg_venv/bin/python3"
+
+    if [[ ! -f "$rembg_runner" || ! -x "$rembg_py" ]]; then
+        log_warn "No se pudo ejecutar rembg inicial (falta rembg_runner.py o venv en $rembg_py)"
+        return 0
+    fi
+
+    mkdir -p "$wp_cache/masks"
+    rm -f "$wp_cache/rembg.disabled"
+
+    local chosen_wp=""
+    if [[ -s "$wp_cache/current" ]]; then
+        local existing_wp=""
+        existing_wp="$(head -n1 "$wp_cache/current" | tr -d '\r')"
+        [[ -f "$existing_wp" ]] && chosen_wp="$existing_wp"
+    fi
+    if [[ -z "$chosen_wp" ]]; then
+        local default_wp="$qs_dir/assets/default-wallpaper.jpg"
+        [[ -f "$default_wp" ]] || default_wp="$SCRIPT_DIR/default-wallpaper.jpg"
+        [[ -f "$default_wp" ]] && chosen_wp="$default_wp"
+    fi
+    if [[ -z "$chosen_wp" || ! -f "$chosen_wp" ]]; then
+        log_warn "Sin imagen de wallpaper disponible para generar máscara rembg inicial"
+        return 0
+    fi
+
+    [[ -s "$wp_cache/current" ]] || printf '%s\n' "$chosen_wp" > "$wp_cache/current"
+    [[ -s "$wp_cache/type" ]]    || printf 'image\n' > "$wp_cache/type"
+
+    local rembg_model="" rembg_choke="1.5"
+    local active_preset="$qs_dir/presets/lockscreens/active.json"
+    [[ -f "$active_preset" ]] || active_preset="$qs_dir/modules/lockscreen/presets/default.json"
+
+    if [[ "${chosen_wp,,}" =~ (anime|konachan|yande\.re|danbooru|pixiv|manga|draw|illustration) ]]; then
+        rembg_model="isnet-anime"
+    fi
+    if [[ -f "$active_preset" ]] && command -v jq >/dev/null 2>&1; then
+        local _pm="" _pc=""
+        _pm="$(jq -r '[.objects[] | select(.type == "wallpaper_mask") | .maskModelName // empty] | last // empty' "$active_preset" 2>/dev/null || true)"
+        _pc="$(jq -r '[.objects[] | select(.type == "wallpaper_mask") | .maskChoke // empty] | last // empty' "$active_preset" 2>/dev/null || true)"
+        [[ -z "$rembg_model" && -n "$_pm" ]] && rembg_model="$_pm"
+        [[ -n "$_pc" ]] && rembg_choke="$_pc"
+    fi
+    [[ -z "$rembg_model" ]] && rembg_model="birefnet-general"
+
+    log_info "Ejecutando rembg inicial sobre $(basename "$chosen_wp") (modelo: $rembg_model)..."
+    local out_json="" mask_path=""
+    out_json="$(nice -n 19 "$rembg_py" -B "$rembg_runner" \
+        --image "$chosen_wp" \
+        --model "$rembg_model" \
+        --choke "$rembg_choke" \
+        --no-notify 2>>"$wp_cache/rembg.log" || true)"
+
+    if command -v jq >/dev/null 2>&1 && [[ -n "$out_json" ]]; then
+        mask_path="$(printf '%s' "$out_json" | jq -r '.mask_path // empty' 2>/dev/null || true)"
+    fi
+
+    if [[ -n "$mask_path" && -f "$mask_path" ]]; then
+        printf '%s\n' "$mask_path" > "$wp_cache/current_mask"
+        local mon_list=""
+        if [[ -f "$XDG_CONFIG_HOME/hypr/monitors.lua" ]]; then
+            local mon_out
+            while IFS= read -r mon_out; do
+                [[ -n "$mon_out" ]] || continue
+                printf '%s\n' "$mask_path" > "$wp_cache/current_mask_$mon_out"
+                mon_list="${mon_list:+$mon_list }$mon_out"
+            done < <(sed -nE 's/.*(^|[[:space:]\{,])output[[:space:]]*=[[:space:]]*"([^"]+)".*/\2/p' "$XDG_CONFIG_HOME/hypr/monitors.lua" || true)
+        fi
+
+        local w_conf="$XDG_CONFIG_HOME/cripertoshell/wallpaper.conf"
+        local helper_bin="$qs_dir/bin/qs-helper"
+        [[ -x "$helper_bin" ]] || helper_bin="$HOME/.local/bin/qs-helper"
+        [[ -x "$helper_bin" ]] || helper_bin="$(command -v qs-helper 2>/dev/null || echo "")"
+        if [[ -f "$w_conf" && -n "$helper_bin" && -x "$helper_bin" ]]; then
+            local -a conf_args=(wallpaper-conf --conf "$w_conf" --wallpaper "$chosen_wp" --mask "$mask_path" --all)
+            [[ -n "$mon_list" ]] && conf_args+=(--monitors "$mon_list")
+            "$helper_bin" "${conf_args[@]}" 2>/dev/null || true
+        fi
+        log_ok "Máscara rembg inicial lista ($(basename "$mask_path")) — activa para próximos wallpapers"
+    else
+        log_warn "No se pudo generar máscara rembg inicial (ver $wp_cache/rembg.log); se generará al cambiar wallpaper"
+    fi
+}
+
 _setup_rembg_lockscreen() {
     if [[ "$SKIP_REMBG" -eq 1 ]]; then
         log_info "Configuración de rembg omitida (--skip-rembg)"
@@ -1722,6 +1815,12 @@ _setup_rembg_lockscreen() {
     chmod +x "$rembg_script" 2>/dev/null || true
     if "$rembg_script" --check >/dev/null 2>&1; then
         log_ok "Entorno rembg para Lockscreen ya está listo"
+        if [[ "${TUI_INSTALL_REMBG:-}" != "0" ]]; then
+            _generate_initial_rembg_mask
+        else
+            mkdir -p "$XDG_CACHE_HOME/qs-wallpaper"
+            : > "$XDG_CACHE_HOME/qs-wallpaper/rembg.disabled"
+        fi
         return 0
     fi
 
@@ -1737,11 +1836,14 @@ _setup_rembg_lockscreen() {
     if [[ "$rembg_choice" -eq 1 ]]; then
         if "$rembg_script"; then
             log_ok "Entorno rembg para Lockscreen configurado correctamente"
+            _generate_initial_rembg_mask
         else
             log_warn "Falló setup_rembg.sh (podés reintentarlo luego con: $rembg_script)"
         fi
     else
-        log_info "Setup de rembg omitido por el usuario (podés ejecutarlo luego con: $rembg_script)"
+        mkdir -p "$XDG_CACHE_HOME/qs-wallpaper"
+        : > "$XDG_CACHE_HOME/qs-wallpaper/rembg.disabled"
+        log_info "Setup de rembg omitido por el usuario (podés activarlo luego con: $rembg_script)"
     fi
 }
 
