@@ -69,10 +69,7 @@ _tui_init_i18n() {
         [nav_sum]="[Enter] Finalizar  [L] Idioma"
         [nav_sum_issues]="[↑/↓] Elegir  [Enter] Confirmar  [V] Ver avisos  [L] Idioma"
         [nav_issues]="[↑/↓] Scroll  [PgUp/PgDn] Pág  [Esc/Enter] Cerrar"
-        [home_title]="INSTALADOR ARCH + HYPRLAND — Tu escritorio Hyprland, al detalle."
-        [home_intro]="Quickshell, Hyprland Lua, matugen, temas GTK/Qt y multi-usuario."
-        [hero_title]="INSTALADOR ARCH + HYPRLAND"
-        [hero_sub]="Tu escritorio Hyprland, configurado al detalle."
+        [hero_title]="Un entorno de escritorio completo y personalizable basado en Quickshell + Hyprland para sistemas basados en Arch."
         [menu_install]="Instalar / Actualizar CripertoOS"
         [menu_verify]="Verificar entorno (solo lectura)"
         [menu_uninstall]="Desinstalar CripertoOS (restaurar estado previo)"
@@ -192,10 +189,7 @@ _tui_init_i18n() {
         [nav_sum]="[Enter] Finish  [L] Language"
         [nav_sum_issues]="[↑/↓] Select  [Enter] Confirm  [V] View issues  [L] Language"
         [nav_issues]="[↑/↓] Scroll  [PgUp/PgDn] Page  [Esc/Enter] Close"
-        [home_title]="ARCH + HYPRLAND INSTALLER — Your Hyprland desktop, perfected."
-        [home_intro]="Quickshell, Hyprland Lua, matugen, GTK/Qt themes & multi-user."
-        [hero_title]="ARCH + HYPRLAND INSTALLER"
-        [hero_sub]="Your Hyprland desktop, tuned to perfection."
+        [hero_title]="A complete, customizable desktop environment powered by Quickshell + Hyprland for Arch-based systems."
         [menu_install]="Install / Update CripertoOS"
         [menu_verify]="Verify environment (read-only)"
         [menu_uninstall]="Uninstall CripertoOS (restore prior state)"
@@ -2517,32 +2511,46 @@ _tui_screen_home() {
         printf '%s%s└%s┘%s' "$TC_SURF" "$TC_BORDER" "$(_tui_repeat '─' $((bw - 2)))" "$TC_RST"
         r=$((r + 2))
 
-        # Tarjeta Hero compacta (sin C gigante)
-        local htitle="$(_tui_trunc "$(_t hero_title)" $((inner - 2)))"
-        local hsub="$(_tui_trunc "$(_t hero_sub)" "$inner")"
-        local hintro="$(_tui_trunc "$(_t home_intro)" "$inner")"
+        # Tarjeta Hero compacta con descripción completa (wrap limpio)
+        local -a hlines=()
+        local wrap_w=$((inner - 2))
+        local cur_line="" w
+        for w in $(_t hero_title); do
+            if [[ -z "$cur_line" ]]; then
+                cur_line="$w"
+            elif (( ${#cur_line} + 1 + ${#w} <= wrap_w )); then
+                cur_line="$cur_line $w"
+            else
+                hlines+=("$cur_line")
+                cur_line="$w"
+            fi
+        done
+        [[ -n "$cur_line" ]] && hlines+=("$cur_line")
+
         _tui_goto "$r" "$left"
         printf '%s%s┌%s┐%s' "$TC_SURF" "$TC_BORDER" "$(_tui_repeat '─' $((bw - 2)))" "$TC_RST"
         r=$((r + 1))
-        _tui_goto "$r" "$left"
-        printf '%s%s│%s %s▌%s %s%s%s %s│%s' \
-            "$TC_SURF" "$TC_BORDER" "$TC_TXT" \
-            "$TC_ACC" "$TC_TXT$TC_BOLD" "$htitle" \
-            "$(_tui_repeat ' ' $((inner - 2 - ${#htitle})))" \
-            "$TC_SURF" "$TC_BORDER" "$TC_RST"
-        r=$((r + 1))
-        _tui_goto "$r" "$left"
-        printf '%s%s│%s %s%s%s %s│%s' \
-            "$TC_SURF" "$TC_BORDER" "$TC_MUTED" \
-            "$hsub" "$(_tui_repeat ' ' $((inner - ${#hsub})))" \
-            "$TC_SURF" "$TC_BORDER" "$TC_RST"
-        r=$((r + 1))
-        _tui_goto "$r" "$left"
-        printf '%s%s│%s %s%s%s %s│%s' \
-            "$TC_SURF" "$TC_BORDER" "$TC_MUTED" \
-            "$hintro" "$(_tui_repeat ' ' $((inner - ${#hintro})))" \
-            "$TC_SURF" "$TC_BORDER" "$TC_RST"
-        r=$((r + 1))
+
+        local hi hline hpad
+        for ((hi = 0; hi < ${#hlines[@]}; hi++)); do
+            hline="$(_tui_trunc "${hlines[$hi]}" "$wrap_w")"
+            hpad=$((wrap_w - ${#hline}))
+            _tui_goto "$r" "$left"
+            if [[ "$hi" -eq 0 ]]; then
+                printf '%s%s│%s %s▌%s %s%s%s %s│%s' \
+                    "$TC_SURF" "$TC_BORDER" "$TC_TXT" \
+                    "$TC_ACC" "$TC_TXT" "$hline" \
+                    "$(_tui_repeat ' ' "$hpad")" \
+                    "$TC_SURF" "$TC_BORDER" "$TC_RST"
+            else
+                printf '%s%s│%s   %s%s%s %s│%s' \
+                    "$TC_SURF" "$TC_BORDER" "$TC_TXT" \
+                    "$hline" "$(_tui_repeat ' ' "$hpad")" \
+                    "$TC_SURF" "$TC_BORDER" "$TC_RST"
+            fi
+            r=$((r + 1))
+        done
+
         _tui_goto "$r" "$left"
         printf '%s%s└%s┘%s' "$TC_SURF" "$TC_BORDER" "$(_tui_repeat '─' $((bw - 2)))" "$TC_RST"
         r=$((r + 2))
