@@ -501,6 +501,16 @@ _verify_critical_packages() {
     else
         log_fail "Falta paquete/binario crítico: matugen"
     fi
+
+    if ! command -v magick >/dev/null 2>&1 && ! pacman -Qq imagemagick >/dev/null 2>&1; then
+        _sudo pacman -S --needed --noconfirm imagemagick >/dev/null 2>&1 || true
+    fi
+    if ! command -v jq >/dev/null 2>&1 && ! pacman -Qq jq >/dev/null 2>&1; then
+        _sudo pacman -S --needed --noconfirm jq >/dev/null 2>&1 || true
+    fi
+    if ! command -v git >/dev/null 2>&1 && ! pacman -Qq git >/dev/null 2>&1; then
+        _sudo pacman -S --needed --noconfirm git >/dev/null 2>&1 || true
+    fi
 }
 
 _ensure_paru() {
@@ -601,6 +611,27 @@ phase_pkgs() {
     if [[ ! -f "$PAQUETES_FILE" ]]; then
         log_fail "No se encontró $PAQUETES_FILE"
         return 1
+    fi
+
+    local run_syu=0
+    if [[ "${DO_PACMAN_SYU:-}" == "1" || "${TUI_PACMAN_SYU:-}" == "1" ]]; then
+        run_syu=1
+    elif [[ "${DO_PACMAN_SYU:-}" == "0" || "${TUI_PACMAN_SYU:-}" == "0" ]]; then
+        run_syu=0
+    elif [[ "$AUTO_YES" -eq 1 ]] || confirm "¿Actualizar repositorios y sistema completo antes (sudo pacman -Syu, recomendado)?" "Y"; then
+        run_syu=1
+    fi
+
+    if [[ "$run_syu" -eq 1 ]]; then
+        _init_privilege_escalation || return 1
+        log_info "Sincronizando repositorios y actualizando el sistema (pacman -Syu)..."
+        if _sudo pacman -Syu --noconfirm; then
+            log_ok "Sistema actualizado (pacman -Syu)"
+        else
+            log_warn "pacman -Syu devolvió error; continuando con instalación de paquetes"
+        fi
+    else
+        log_info "Actualización previa (pacman -Syu) omitida por el usuario"
     fi
 
     if ! _ensure_paru; then
@@ -730,22 +761,14 @@ phase_pkgs() {
 
         if [[ "${#to_install_repo[@]}" -gt 0 ]]; then
             if ! _sudo pacman -S --needed --noconfirm "${ignore_args[@]}" "${to_install_repo[@]}"; then
-                if [[ "$QS_PKG_MODE" == "bin" ]] && ! command -v qs >/dev/null 2>&1 && pacman -Si extra/quickshell >/dev/null 2>&1; then
-                    log_warn "pacman -S batch falló; reintentando repositorios forzando extra/quickshell..."
-                    local -a retry_repo=()
-                    local rpkg
-                    for rpkg in "${to_install_repo[@]}"; do
-                        if [[ "$rpkg" == "quickshell" ]]; then
-                            retry_repo+=("extra/quickshell")
-                        else
-                            retry_repo+=("$rpkg")
-                        fi
-                    done
-                    _sudo pacman -S --needed --noconfirm "${ignore_args[@]}" "${retry_repo[@]}" || \
-                        log_warn "pacman devolvió código distinto de cero; verificando críticos..."
-                else
-                    log_warn "pacman devolvió código distinto de cero; verificando críticos..."
-                fi
+                log_info "Batch pacman incompleto; reintentando paquetes oficiales uno por uno..."
+                local rpkg
+                for rpkg in "${to_install_repo[@]}"; do
+                    [[ "$rpkg" == "quickshell" && "$QS_PKG_MODE" == "bin" ]] && pacman -Si extra/quickshell >/dev/null 2>&1 && rpkg="extra/quickshell"
+                    pacman -Qq "${rpkg#*/}" >/dev/null 2>&1 && continue
+                    _sudo pacman -S --needed --noconfirm "${ignore_args[@]}" "$rpkg" || \
+                        log_warn "No se pudo instalar paquete oficial: $rpkg"
+                done
             fi
         fi
 
@@ -875,7 +898,7 @@ _deploy_quickshell_clean() {
     fi
 
     if [[ -n "$local_fallback" ]] && _extract_cripertoshell_only "$local_fallback" "$dest"; then
-        log_warn "No se pudo clonar Quickshell-config desde GitHub; desplegado CripertoShell limpio desde fallback local"
+        log_ok "CripertoShell desplegado limpio desde paquete local ($local_fallback)"
         return 0
     fi
 
@@ -942,9 +965,9 @@ _sync_repo() {
             log_warn "$dest existe sin .git; respaldando en $bak"
             mv "$dest" "$bak"
         fi
-        log_warn "No se pudo clonar $label desde GitHub (repo privado u offline). Usando fallback local: $local_fallback"
+        log_info "$label desplegándose desde copia local incluida ($local_fallback)..."
         cp -a "$local_fallback" "$dest"
-        log_ok "$label desplegado desde fallback local"
+        log_ok "$label desplegado limpio desde copia local"
         return 0
     fi
 

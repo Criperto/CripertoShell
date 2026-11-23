@@ -940,9 +940,11 @@ phase_dotfiles() {
         fi
     done
 
-    # Construir qs-helper y preparar CripertoShell si existe
+    # Construir o verificar binario precompilado qs-helper
     local qs_dir="$XDG_CONFIG_HOME/quickshell/CripertoShell"
-    if [[ -x "$qs_dir/scripts/build-helper.sh" ]]; then
+    if [[ -x "$qs_dir/tools/qs-helper/target/release/qs-helper" || -x "$qs_dir/bin/qs-helper" ]]; then
+        log_ok "Binario precompilado qs-helper disponible"
+    elif [[ -x "$qs_dir/scripts/build-helper.sh" ]]; then
         if command -v cargo >/dev/null 2>&1; then
             log_info "Compilando qs-helper (build-helper.sh)..."
             "$qs_dir/scripts/build-helper.sh" >/dev/null || log_warn "Falló build-helper.sh"

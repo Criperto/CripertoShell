@@ -71,7 +71,7 @@ _tui_init_i18n() {
         [nav_modal]="[↑/↓] Scroll  [O] Abrir enlace  [R] Ver README  [Esc/Enter] Cerrar"
         [nav_sum]="[Enter] Finalizar  [L] Idioma"
         [nav_sum_issues]="[↑/↓] Elegir  [Enter] Confirmar  [V] Ver avisos  [L] Idioma"
-        [nav_issues]="[↑/↓] Scroll  [PgUp/PgDn] Pág  [Esc/Enter] Cerrar"
+        [nav_issues]="[↑/↓·WASD] Elegir  [PgUp/PgDn] Pág  [Esc/Enter] Cerrar"
         [hero_title]="Un entorno de escritorio completo y personalizable basado en Quickshell + Hyprland para sistemas basados en Arch."
         [menu_install]="Instalar / Actualizar CripertoOS"
         [menu_verify]="Verificar entorno (solo lectura)"
@@ -105,6 +105,7 @@ _tui_init_i18n() {
         [opt_qs_bin]="pacman: quickshell (precompilado, recomendado)"
         [opt_qs_git]="AUR: quickshell-git (compila desarrollo)"
         [opt_pkgs]="Instalar paquetes pendientes (paquetes.txt)"
+        [opt_syu]="Actualizar sistema antes (pacman -Syu, recomendado)"
         [opt_paru]="Instalar/compilar paru si falta"
         [opt_mon]="Monitor principal"
         [opt_gtk4]="Parche gtk4-live-css (recarga CSS GTK4 al instante)"
@@ -127,6 +128,9 @@ _tui_init_i18n() {
         [gtk4_err]="Sin navegador/conexión. Abrí manualmente:"
         [conf_banner]="PLAN DE INSTALACIÓN — REVISÁ ANTES DE CONTINUAR"
         [conf_k_pkgs]="Paquetes"
+        [conf_k_syu]="Sistema (-Syu)"
+        [conf_v_syu_on]="Actualiza sistema y repos antes (pacman -Syu)"
+        [conf_v_syu_off]="Omitido (instala directo con DB actual)"
         [conf_k_paths]="Destino"
         [conf_k_notes]="criperto-notes"
         [conf_v_notes]="Verifica última release en GitHub al ejecutar"
@@ -160,6 +164,7 @@ _tui_init_i18n() {
         [sum_btn_issues]="[V] Ver advertencias / errores"
         [sum_btn_finish]="Continuar / Finalizar"
         [issues_title]="DETALLE DE ADVERTENCIAS Y ERRORES"
+        [issues_detail]="Detalle completo"
         [issues_none]="No se registraron advertencias ni errores."
         [uninst_title]="DESINSTALACIÓN DE CRIPERTOSHELL"
         [uninst_keep]="✓ CONSERVA TODOS los paquetes instalados (hyprland, quickshell, kitty...)"
@@ -194,7 +199,7 @@ _tui_init_i18n() {
         [nav_modal]="[↑/↓] Scroll  [O] Open link  [R] Fetch README  [Esc/Enter] Close"
         [nav_sum]="[Enter] Finish  [L] Language"
         [nav_sum_issues]="[↑/↓] Select  [Enter] Confirm  [V] View issues  [L] Language"
-        [nav_issues]="[↑/↓] Scroll  [PgUp/PgDn] Page  [Esc/Enter] Close"
+        [nav_issues]="[↑/↓·WASD] Select  [PgUp/PgDn] Page  [Esc/Enter] Close"
         [hero_title]="A complete, customizable desktop environment powered by Quickshell + Hyprland for Arch-based systems."
         [menu_install]="Install / Update CripertoOS"
         [menu_verify]="Verify environment (read-only)"
@@ -228,6 +233,7 @@ _tui_init_i18n() {
         [opt_qs_bin]="pacman: quickshell (prebuilt, recommended)"
         [opt_qs_git]="AUR: quickshell-git (compiles latest git)"
         [opt_pkgs]="Install pending packages (paquetes.txt)"
+        [opt_syu]="Full system update first (pacman -Syu, recommended)"
         [opt_paru]="Install/compile paru if missing"
         [opt_mon]="Primary monitor"
         [opt_gtk4]="gtk4-live-css patch (instant GTK4 CSS reload)"
@@ -250,6 +256,9 @@ _tui_init_i18n() {
         [gtk4_err]="No browser or network available. Open manually:"
         [conf_banner]="INSTALLATION PLAN — REVIEW BEFORE STARTING"
         [conf_k_pkgs]="Packages"
+        [conf_k_syu]="System (-Syu)"
+        [conf_v_syu_on]="Updates repos & system first (pacman -Syu)"
+        [conf_v_syu_off]="Skipped (uses current package DB)"
         [conf_k_paths]="Targets"
         [conf_k_notes]="criperto-notes"
         [conf_v_notes]="Checks latest GitHub release during install"
@@ -283,6 +292,7 @@ _tui_init_i18n() {
         [sum_btn_issues]="[V] View warnings / errors"
         [sum_btn_finish]="Continue / Finish"
         [issues_title]="WARNINGS & ERRORS DETAILS"
+        [issues_detail]="Full detail"
         [issues_none]="No warnings or errors were recorded."
         [uninst_title]="UNINSTALL CRIPERTOSHELL"
         [uninst_keep]="✓ PRESERVES ALL installed packages (hyprland, quickshell, kitty...)"
@@ -1081,6 +1091,7 @@ _tui_modal_gtk4_info() {
 # Opciones configurables del Wizard
 TUI_OPT_QS_MODE="bin"
 TUI_OPT_INSTALL_PKGS=1
+TUI_OPT_PACMAN_SYU=1
 TUI_OPT_INSTALL_PARU=1
 TUI_OPT_MON_IDX=0
 TUI_OPT_GTK4=0
@@ -1098,6 +1109,11 @@ _tui_init_wizard_defaults() {
     TUI_WIZ_INIT=1
     TUI_OPT_QS_MODE="${QS_PKG_MODE:-bin}"
     TUI_OPT_INSTALL_PKGS=$(( SKIP_PKGS == 1 ? 0 : 1 ))
+    if [[ "${DO_PACMAN_SYU:-}" == "0" ]]; then
+        TUI_OPT_PACMAN_SYU=0
+    else
+        TUI_OPT_PACMAN_SYU=1
+    fi
     TUI_OPT_INSTALL_PARU=$(( TUI_DIAG_PARU == 0 ? 1 : 0 ))
     TUI_OPT_MON_IDX=0
     if [[ "$TUI_DIAG_MON_COUNT" -gt 1 ]]; then
@@ -1123,6 +1139,13 @@ _tui_apply_wizard_choices() {
     QS_PKG_MODE="$TUI_OPT_QS_MODE"
     if [[ "$SKIP_PKGS" -eq 0 ]]; then
         TUI_INSTALL_PKGS="$TUI_OPT_INSTALL_PKGS"
+        if [[ "$TUI_OPT_INSTALL_PKGS" -eq 1 ]]; then
+            TUI_PACMAN_SYU="$TUI_OPT_PACMAN_SYU"
+            DO_PACMAN_SYU="$TUI_OPT_PACMAN_SYU"
+        else
+            TUI_PACMAN_SYU=0
+            DO_PACMAN_SYU=0
+        fi
         if [[ "$TUI_DIAG_PARU" -eq 0 ]]; then
             TUI_INSTALL_PARU="$TUI_OPT_INSTALL_PARU"
         fi
@@ -1222,6 +1245,12 @@ _tui_screen_confirm_install() {
             _tui_draw_plan_row "$r" "$left" "$inner" "$(_t conf_k_pkgs)" "$b_off" "$TC_MUTED" "$(_t off_label)"
         else
             _tui_draw_plan_row "$r" "$left" "$inner" "$(_t conf_k_pkgs)" "[ $TUI_OPT_QS_MODE ]" "$TC_ACC" "$TUI_DIAG_REPO_CNT pacman + $TUI_DIAG_AUR_CNT AUR"
+            r=$((r + 1))
+            if [[ "$TUI_OPT_PACMAN_SYU" -eq 1 ]]; then
+                _tui_draw_plan_row "$r" "$left" "$inner" "$(_t conf_k_syu)" "$b_yes" "$TC_OK" "$(_t conf_v_syu_on)"
+            else
+                _tui_draw_plan_row "$r" "$left" "$inner" "$(_t conf_k_syu)" "$b_no" "$TC_MUTED" "$(_t conf_v_syu_off)"
+            fi
         fi
         r=$((r + 1))
 
@@ -1344,6 +1373,9 @@ _tui_screen_install_wizard() {
         local -a item_ids=()
         if [[ "$SKIP_PKGS" -eq 0 ]]; then
             item_ids+=("qs_mode" "install_pkgs")
+            if [[ "$TUI_OPT_INSTALL_PKGS" -eq 1 ]]; then
+                item_ids+=("pacman_syu")
+            fi
             if [[ "$TUI_DIAG_PARU" -eq 0 ]]; then
                 item_ids+=("install_paru")
             fi
@@ -1435,6 +1467,10 @@ _tui_screen_install_wizard() {
                 install_pkgs)
                     prefix="$([[ "$TUI_OPT_INSTALL_PKGS" -eq 1 ]] && printf '[x]' || printf '[ ]')"
                     row_label="  $prefix $(_t opt_pkgs)"
+                    ;;
+                pacman_syu)
+                    prefix="$([[ "$TUI_OPT_PACMAN_SYU" -eq 1 ]] && printf '[x]' || printf '[ ]')"
+                    row_label="  $prefix $(_t opt_syu)"
                     ;;
                 install_paru)
                     prefix="$([[ "$TUI_OPT_INSTALL_PARU" -eq 1 ]] && printf '[x]' || printf '[ ]')"
@@ -1549,6 +1585,7 @@ _tui_screen_install_wizard() {
                         _tui_refresh_pkg_preview
                         ;;
                     install_pkgs) TUI_OPT_INSTALL_PKGS=$((1 - TUI_OPT_INSTALL_PKGS)) ;;
+                    pacman_syu)   TUI_OPT_PACMAN_SYU=$((1 - TUI_OPT_PACMAN_SYU)) ;;
                     install_paru) TUI_OPT_INSTALL_PARU=$((1 - TUI_OPT_INSTALL_PARU)) ;;
                     primary_mon)
                         if [[ "$key" == "LEFT" ]]; then
@@ -1723,7 +1760,8 @@ _tui_modal_issues() {
         colors+=("$TC_OK")
     fi
 
-    local scroll=0
+    local sel=0 scroll=0
+    local total="${#entries[@]}"
     while true; do
         if ! _tui_check_min_size; then
             _tui_read_key; local k="$_TUI_KEY"
@@ -1746,27 +1784,88 @@ _tui_modal_issues() {
         printf '%s%s┌%s┐%s' "$TC_SURF" "$bcol" "$(_tui_repeat '─' $((bw - 2)))" "$TC_RST"
         r=$((r + 1))
 
-        local tstr="$(_tui_trunc "▌ $(_t issues_title) (WARN: $WARN_COUNT | FAIL: $FAIL_COUNT)" "$inner")"
+        local tstr="▌ $(_t issues_title) (WARN: $WARN_COUNT | FAIL: $FAIL_COUNT)"
+        local pos_badge=" [$((sel + 1))/$total]"
+        tstr="$(_tui_trunc "$tstr" $((inner - ${#pos_badge})))"
+        local tgap=$((inner - ${#tstr} - ${#pos_badge}))
+        [[ "$tgap" -lt 0 ]] && tgap=0
         _tui_goto "$r" "$left"
-        printf '%s│%s %s%s%s │%s' \
+        printf '%s│%s %s%s%s%s │%s' \
             "$TC_SURF$bcol" "$TC_ACC_BG$TC_INK$TC_BOLD" \
-            "$tstr" "$(_tui_repeat ' ' $((inner - ${#tstr})))" \
+            "$tstr" "$(_tui_repeat ' ' "$tgap")" "$pos_badge" \
             "$TC_SURF$bcol" "$TC_RST"
         r=$((r + 1))
 
-        local max_body=$((TUI_ROWS - r - 4))
-        [[ "$max_body" -lt 4 ]] && max_body=4
+        local detail_rows=3
+        [[ "$TUI_ROWS" -lt 25 ]] && detail_rows=2
+        local list_rows=$((TUI_ROWS - r - detail_rows - 5))
+        [[ "$list_rows" -lt 4 ]] && list_rows=4
+
+        (( sel >= total )) && sel=$((total - 1))
+        (( sel < 0 )) && sel=0
+        (( sel < scroll )) && scroll=$sel
+        (( sel >= scroll + list_rows )) && scroll=$((sel - list_rows + 1))
+        local max_scroll=$((total - list_rows))
+        (( max_scroll < 0 )) && max_scroll=0
+        (( scroll > max_scroll )) && scroll=$max_scroll
+
         local i
-        for ((i = 0; i < max_body; i++)); do
+        for ((i = 0; i < list_rows; i++)); do
             local idx=$((scroll + i))
             local line="" lcol="$TC_TXT"
-            if [[ "$idx" -lt "${#entries[@]}" ]]; then
-                line="${entries[$idx]}"
-                lcol="${colors[$idx]}"
-            fi
-            line="$(_tui_trunc "$line" "$inner")"
             _tui_goto "$r" "$left"
-            printf '%s%s│%s %s%s%s %s│%s' "$TC_SURF" "$bcol" "$lcol" "$line" "$(_tui_repeat ' ' $((inner - ${#line})))" "$TC_SURF" "$bcol" "$TC_RST"
+            if [[ "$idx" -lt "$total" ]]; then
+                line="$(_tui_trunc "${entries[$idx]}" $((inner - 2)))"
+                lcol="${colors[$idx]}"
+                if [[ "$idx" -eq "$sel" ]]; then
+                    printf '%s│%s%s▌%s%s %s%s %s│%s' \
+                        "$TC_ELEV$bcol" "$TC_ELEV$TC_ACC" "$TC_BOLD" "$lcol$TC_BOLD" \
+                        "$line" "$(_tui_repeat ' ' $((inner - 1 - ${#line})))" \
+                        "$TC_RST$TC_ELEV" "$bcol" "$TC_RST"
+                else
+                    printf '%s%s│%s  %s%s%s %s│%s' \
+                        "$TC_SURF" "$bcol" "$lcol" \
+                        "$line" "$(_tui_repeat ' ' $((inner - 1 - ${#line})))" \
+                        "$TC_SURF" "$bcol" "$TC_RST"
+                fi
+            else
+                printf '%s%s│%s %s %s│%s' "$TC_SURF" "$bcol" "$TC_SURF" "$(_tui_repeat ' ' "$inner")" "$bcol" "$TC_RST"
+            fi
+            r=$((r + 1))
+        done
+
+        # Caja inferior con el texto completo (sin truncar) del ítem seleccionado
+        local dlbl=" $(_t issues_detail) ($((sel + 1))/$total) "
+        dlbl="$(_tui_trunc "$dlbl" $((bw - 4)))"
+        _tui_goto "$r" "$left"
+        printf '%s%s├─%s%s%s%s┤%s' \
+            "$TC_SURF" "$bcol" "$TC_ACC$TC_BOLD" "$dlbl" "$TC_RST$TC_SURF$bcol" \
+            "$(_tui_repeat '─' $((bw - 3 - ${#dlbl})))" "$TC_RST"
+        r=$((r + 1))
+
+        local -a dlines=()
+        local cur_dl="" word full_entry="${entries[$sel]}"
+        for word in $full_entry; do
+            if [[ -z "$cur_dl" ]]; then
+                cur_dl="$word"
+            elif (( ${#cur_dl} + 1 + ${#word} <= inner )); then
+                cur_dl="$cur_dl $word"
+            else
+                dlines+=("$cur_dl")
+                cur_dl="$word"
+            fi
+        done
+        [[ -n "$cur_dl" ]] && dlines+=("$cur_dl")
+
+        local di dtxt dcol="${colors[$sel]}"
+        for ((di = 0; di < detail_rows; di++)); do
+            dtxt="${dlines[$di]:-}"
+            dtxt="$(_tui_trunc "$dtxt" "$inner")"
+            _tui_goto "$r" "$left"
+            printf '%s%s│%s %s%s%s %s│%s' \
+                "$TC_ELEV" "$bcol" "$dcol" "$dtxt" \
+                "$(_tui_repeat ' ' $((inner - ${#dtxt})))" \
+                "$TC_ELEV" "$bcol" "$TC_RST"
             r=$((r + 1))
         done
 
@@ -1779,15 +1878,12 @@ _tui_modal_issues() {
         case "$key" in
             RESIZE) ;;
             ESC|ENTER|SPACE|CHAR:q|CHAR:Q|CHAR:v|CHAR:V) return 0 ;;
-            UP|CHAR:k) [[ "$scroll" -gt 0 ]] && scroll=$((scroll - 1)) ;;
-            DOWN|CHAR:j) [[ $((scroll + max_body)) -lt "${#entries[@]}" ]] && scroll=$((scroll + 1)) ;;
-            PGUP) scroll=$((scroll > max_body ? scroll - max_body : 0)) ;;
-            PGDN)
-                local lim=$(( ${#entries[@]} - max_body ))
-                [[ "$lim" -lt 0 ]] && lim=0
-                scroll=$((scroll + max_body))
-                [[ "$scroll" -gt "$lim" ]] && scroll="$lim"
-                ;;
+            UP|CHAR:k)   (( sel > 0 )) && sel=$((sel - 1)) ;;
+            DOWN|CHAR:j) (( sel < total - 1 )) && sel=$((sel + 1)) ;;
+            PGUP)        sel=$(( sel > list_rows ? sel - list_rows : 0 )) ;;
+            PGDN)        sel=$(( sel + list_rows < total ? sel + list_rows : total - 1 )) ;;
+            HOME)        sel=0 ;;
+            END)         sel=$((total - 1)) ;;
         esac
     done
 }
@@ -2132,6 +2228,11 @@ _tui_sim_install_pipeline() {
     if [[ "$SKIP_PKGS" -eq 1 || "${TUI_INSTALL_PKGS:-1}" -eq 0 ]]; then
         log_info "Simulado: instalación de paquetes omitida por configuración"
     else
+        if [[ "${DO_PACMAN_SYU:-1}" -eq 1 ]]; then
+            log_ok "Simulado: actualización previa del sistema (pacman -Syu)"
+        else
+            log_info "Simulado: pacman -Syu previo omitido por configuración"
+        fi
         log_info "Simulado: preview → pacman: ${TUI_DIAG_REPO_CNT:-0} | AUR: ${TUI_DIAG_AUR_CNT:-0} | Quickshell: ${QS_PKG_MODE:-bin}"
         log_ok "Simulado: paquetes sincronizados sin modificar el sistema"
         if [[ "${WITH_GTK4_LIVE_CSS:-0}" -eq 1 ]]; then

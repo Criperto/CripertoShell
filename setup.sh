@@ -44,6 +44,8 @@ NO_HYPR_EXIT="${NO_HYPR_EXIT:-0}"
 WITH_GTK4_LIVE_CSS="${WITH_GTK4_LIVE_CSS:-0}"
 NO_TUI="${NO_TUI:-0}"
 TEST_MODE="${TEST_MODE:-0}"
+DO_PACMAN_SYU="${DO_PACMAN_SYU:-}"
+TUI_PACMAN_SYU="${TUI_PACMAN_SYU:-}"
 TUI_ACTIVE=0
 TUI_DECSTBM_ACTIVE=0
 TUI_STEP_CURRENT=0
@@ -149,6 +151,8 @@ Opciones:
       --no-wallpaper  Omite generación inicial de paleta matugen / wallpaper cache
       --no-exit       No solicita reiniciar sesión de Hyprland al finalizar
       --no-tui        Ejecuta en modo terminal clásico sin interfaz interactiva TUI
+      --syu           Actualiza el sistema completo con pacman -Syu antes de instalar
+      --no-syu        Omite la actualización previa con pacman -Syu
       --test          Modo simulación (dry-run): probá la TUI completa sin modificar tu sistema
   -h, --help          Muestra esta ayuda
 
@@ -180,6 +184,8 @@ _parse_args() {
             --no-wallpaper)     NO_WALLPAPER=1; shift ;;
             --no-exit)          NO_HYPR_EXIT=1; shift ;;
             --no-tui)           NO_TUI=1; shift ;;
+            --syu)              DO_PACMAN_SYU=1; shift ;;
+            --no-syu)           DO_PACMAN_SYU=0; shift ;;
             --test)             TEST_MODE=1; shift ;;
             -h|--help)      usage; exit 0 ;;
             *) echo "Opción desconocida: $1" >&2; usage; exit 1 ;;
