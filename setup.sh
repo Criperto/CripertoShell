@@ -39,6 +39,7 @@ NO_WALLPAPER="${NO_WALLPAPER:-0}"
 DEFAULT_WALLPAPER_ONLY="${DEFAULT_WALLPAPER_ONLY:-0}"
 QS_PKG_MODE="${QS_PKG_MODE:-}"
 SKIP_REMBG="${SKIP_REMBG:-0}"
+SKIP_NOTES="${SKIP_NOTES:-0}"
 NO_SYSTEM_WIDE="${NO_SYSTEM_WIDE:-0}"
 NO_HYPR_EXIT="${NO_HYPR_EXIT:-0}"
 WITH_GTK4_LIVE_CSS="${WITH_GTK4_LIVE_CSS:-0}"
@@ -56,6 +57,7 @@ TUI_INSTALL_PKGS="${TUI_INSTALL_PKGS:-}"
 TUI_SKIP_GTK4_PROMPT="${TUI_SKIP_GTK4_PROMPT:-0}"
 TUI_PRIMARY_MON_IDX="${TUI_PRIMARY_MON_IDX:-}"
 TUI_INSTALL_REMBG="${TUI_INSTALL_REMBG:-}"
+TUI_INSTALL_NOTES="${TUI_INSTALL_NOTES:-}"
 TUI_DEPLOY_EXISTING_USERS="${TUI_DEPLOY_EXISTING_USERS:-}"
 TUI_UNINSTALL_CONFIRMED="${TUI_UNINSTALL_CONFIRMED:-0}"
 TUI_UNINSTALL_GTK4_DECIDED="${TUI_UNINSTALL_GTK4_DECIDED:-0}"
@@ -144,6 +146,7 @@ Opciones:
       --skip-clone    Omite git clone/pull de Quickshell-config y Hyprland-config
       --skip-services Omite habilitación de servicios systemd (NetworkManager, bluetooth, etc.)
       --skip-rembg    Omite la configuración interactiva de rembg para el Lockscreen
+      --skip-notes    Omite la instalación/asociación MIME de criperto-notes
       --no-system-wide Omite instalación global (/usr/local/bin, /etc/skel y otros usuarios)
       --with-raiz     Instala hooks/archivos de sistema opcionales definidos en raiz-paths.txt vía elevación
       --with-gtk4-live-css Instala gtk4-live-css sin preguntar (recarga CSS GTK4 en vivo)
@@ -177,6 +180,7 @@ _parse_args() {
             --skip-clone)       SKIP_CLONE=1; shift ;;
             --skip-services)    SKIP_SERVICES=1; shift ;;
             --skip-rembg)       SKIP_REMBG=1; shift ;;
+            --skip-notes)       SKIP_NOTES=1; shift ;;
             --no-system-wide)   NO_SYSTEM_WIDE=1; shift ;;
             --with-raiz)        WITH_RAIZ=1; shift ;;
             --with-gtk4-live-css) WITH_GTK4_LIVE_CSS=1; shift ;;

@@ -396,7 +396,95 @@ _fetch_criperto_notes_release() {
     return 0
 }
 
+_set_criperto_notes_default_mime() {
+    local desk_id="io.github.criperto.notes.desktop"
+    if [[ ! -f "/usr/share/applications/$desk_id" && ! -f "$XDG_DATA_HOME/applications/$desk_id" ]]; then
+        log_warn "No se encontró $desk_id para asociar archivos de texto"
+        return 0
+    fi
+
+    _snapshot_path ".config/mimeapps.list" "$XDG_CONFIG_HOME/mimeapps.list"
+
+    local -a text_mimes=(
+        text/markdown
+        text/x-markdown
+        text/plain
+        text/x-lua
+        text/x-log
+        text/csv
+        text/tab-separated-values
+        application/x-zerosize
+    )
+
+    local m
+    if command -v xdg-mime >/dev/null 2>&1; then
+        for m in "${text_mimes[@]}"; do
+            xdg-mime default "$desk_id" "$m" 2>/dev/null || true
+        done
+    fi
+
+    local mime_file="$XDG_CONFIG_HOME/mimeapps.list"
+    mkdir -p "$(dirname "$mime_file")"
+    touch "$mime_file"
+    local tmp_m
+    tmp_m="$(mktemp)"
+    awk -v desk="$desk_id" -v mlist="${text_mimes[*]}" '
+        BEGIN {
+            n = split(mlist, arr, /[[:space:]]+/)
+            for (i = 1; i <= n; i++) want[arr[i]] = 1
+            in_def = 0; saw_def = 0
+        }
+        /^[[:space:]]*\[Default Applications\][[:space:]]*$/ { in_def = 1; saw_def = 1; print; next }
+        /^[[:space:]]*\[/ {
+            if (in_def) {
+                for (i = 1; i <= n; i++) {
+                    m = arr[i]
+                    if (!(m in written)) { print m "=" desk; written[m] = 1 }
+                }
+            }
+            in_def = 0; print; next
+        }
+        in_def && /^[[:space:]]*[^#=]+=/ {
+            eq = index($0, "=")
+            k = substr($0, 1, eq - 1)
+            gsub(/^[[:space:]]+|[[:space:]]+$/, "", k)
+            if (k in want) {
+                if (!(k in written)) { print k "=" desk; written[k] = 1 }
+                next
+            }
+        }
+        { print }
+        END {
+            if (!saw_def) print "[Default Applications]"
+            if (in_def || !saw_def) {
+                for (i = 1; i <= n; i++) {
+                    m = arr[i]
+                    if (!(m in written)) { print m "=" desk; written[m] = 1 }
+                }
+            }
+        }
+    ' "$mime_file" > "$tmp_m" && mv -f "$tmp_m" "$mime_file"
+    log_ok "criperto-notes fijada como predeterminada para .md, .txt y texto plano"
+}
+
 _install_criperto_notes() {
+    if [[ "${SKIP_NOTES:-0}" -eq 1 || "${TUI_INSTALL_NOTES:-}" == "0" ]]; then
+        log_info "criperto-notes y asociación MIME omitidas por configuración"
+        return 0
+    fi
+
+    local notes_choice=0
+    if [[ "${TUI_INSTALL_NOTES:-}" == "1" ]]; then
+        notes_choice=1
+    elif confirm "¿Instalar criperto-notes y configurarla como app predeterminada para .md, .txt y texto?" "Y"; then
+        notes_choice=1
+    fi
+
+    if [[ "$notes_choice" -ne 1 ]]; then
+        log_info "criperto-notes omitida por el usuario"
+        return 0
+    fi
+
     local cur_ver=""
     if pacman -Qq criperto-notes >/dev/null 2>&1; then
         cur_ver="$(pacman -Q criperto-notes 2>/dev/null | awk '{print $2}' | cut -d- -f1 || true)"
@@ -407,8 +495,9 @@ _install_criperto_notes() {
     fi
 
     if [[ -z "$NOTES_PKG_URL" ]]; then
-        if [[ -n "$cur_ver" ]]; then
-            log_ok "criperto-notes ($cur_ver) ya disponible localmente"
+        if [[ -n "$cur_ver" ]] || command -v criperto-notes >/dev/null 2>&1; then
+            log_ok "criperto-notes (${cur_ver:-local}) ya disponible localmente"
+            _set_criperto_notes_default_mime
         else
             log_warn "No se pudo descargar criperto-notes desde GitHub Releases (¿sin internet?)"
         fi
@@ -417,6 +506,7 @@ _install_criperto_notes() {
 
     if [[ -n "$cur_ver" && -n "$NOTES_REMOTE_TAG" && "$cur_ver" == "$NOTES_REMOTE_TAG" ]]; then
         log_ok "criperto-notes ($NOTES_REMOTE_TAG) ya está instalado"
+        _set_criperto_notes_default_mime
         return 0
     fi
 
@@ -446,6 +536,7 @@ _install_criperto_notes() {
 
     if _sudo pacman -U --needed --noconfirm "$tmp_dir/$pkg_name"; then
         log_ok "criperto-notes (${NOTES_REMOTE_TAG:-última versión}) instalado correctamente"
+        _set_criperto_notes_default_mime
     else
         log_warn "Falló 'pacman -U' para criperto-notes"
     fi
@@ -714,12 +805,14 @@ phase_pkgs() {
 
     local notes_pending=0
     local notes_cur_ver=""
-    if pacman -Qq criperto-notes >/dev/null 2>&1; then
-        notes_cur_ver="$(pacman -Q criperto-notes 2>/dev/null | awk '{print $2}' | cut -d- -f1 || true)"
-    fi
-    if _fetch_criperto_notes_release; then
-        if [[ -z "$notes_cur_ver" || ( -n "$NOTES_REMOTE_TAG" && "$notes_cur_ver" != "$NOTES_REMOTE_TAG" ) ]]; then
-            notes_pending=1
+    if [[ "${SKIP_NOTES:-0}" -eq 0 && "${TUI_INSTALL_NOTES:-1}" != "0" ]]; then
+        if pacman -Qq criperto-notes >/dev/null 2>&1; then
+            notes_cur_ver="$(pacman -Q criperto-notes 2>/dev/null | awk '{print $2}' | cut -d- -f1 || true)"
+        fi
+        if _fetch_criperto_notes_release; then
+            if [[ -z "$notes_cur_ver" || ( -n "$NOTES_REMOTE_TAG" && "$notes_cur_ver" != "$NOTES_REMOTE_TAG" ) ]]; then
+                notes_pending=1
+            fi
         fi
     fi
 
@@ -731,7 +824,9 @@ phase_pkgs() {
     if [[ "${#to_install_aur[@]}" -gt 0 ]]; then
         printf "  ${C_YLW}AUR (${#to_install_aur[@]}):${C_RST}    %s\n" "${to_install_aur[*]}"
     fi
-    if [[ "$notes_pending" -eq 1 ]]; then
+    if [[ "${SKIP_NOTES:-0}" -eq 1 || "${TUI_INSTALL_NOTES:-1}" == "0" ]]; then
+        log_info "GitHub Release: criperto-notes omitido por configuración"
+    elif [[ "$notes_pending" -eq 1 ]]; then
         printf "  ${C_GRN}GitHub Release:${C_RST} criperto-notes (%s .pkg.tar.zst)\n" "${NOTES_REMOTE_TAG:-última versión}"
     elif [[ -n "$notes_cur_ver" ]]; then
         log_info "GitHub Release: criperto-notes ($notes_cur_ver) ya instalado"
@@ -778,12 +873,12 @@ phase_pkgs() {
         fi
 
         _verify_critical_packages
-        _install_criperto_notes
         log_ok "Paquetes procesados"
     else
         log_warn "Instalación de paquetes omitida por el usuario"
     fi
 
+    _install_criperto_notes
     _install_gtk4_live_css
 }
 

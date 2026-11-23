@@ -31,7 +31,6 @@
 .config/matugen/templates/pywal.svg
 .config/matugen/templates/Material-Discord.theme.css
 .config/mpv/mpv.conf
-.config/nvim
 .config/qt5ct
 .config/qt6ct
 .config/xdg-desktop-portal

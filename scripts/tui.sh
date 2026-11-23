@@ -113,6 +113,8 @@ _tui_init_i18n() {
         [opt_gtk4_done]="Ya instalado (recarga en vivo activa)"
         [opt_rembg]="Entorno rembg para profundidad del Lockscreen"
         [opt_rembg_done]="Entorno rembg ya configurado"
+        [opt_notes]="Instalar criperto-notes (predeterminada para .md y texto)"
+        [opt_notes_done]="criperto-notes ya instalada (fijar predeterminada .md/texto)"
         [opt_wp]="Heredar wallpaper actual del DE (si existe)"
         [opt_sys]="Instalación global (/usr/local/bin, /etc/skel, usuarios)"
         [opt_svc]="Habilitar servicios systemd (NetworkManager, bluetooth...)"
@@ -133,7 +135,8 @@ _tui_init_i18n() {
         [conf_v_syu_off]="Omitido (instala directo con DB actual)"
         [conf_k_paths]="Destino"
         [conf_k_notes]="criperto-notes"
-        [conf_v_notes]="Verifica última release en GitHub al ejecutar"
+        [conf_v_notes]="Instala y la fija predeterminada para .md, .txt y texto"
+        [conf_v_notes_off]="Omitido (no instala ni cambia app de texto)"
         [conf_v_wp_inh]="Hereda wallpaper activo del DE"
         [conf_v_wp_def]="Usa default-wallpaper.jpg de CripertoOS"
         [conf_v_gtk4]="Recarga colores GTK4 en vivo al instante"
@@ -241,6 +244,8 @@ _tui_init_i18n() {
         [opt_gtk4_done]="Already installed (live GTK4 reload active)"
         [opt_rembg]="rembg Python venv for Lockscreen depth effect"
         [opt_rembg_done]="rembg venv already configured"
+        [opt_notes]="Install criperto-notes (default app for .md & text files)"
+        [opt_notes_done]="criperto-notes already installed (set default for .md/text)"
         [opt_wp]="Inherit current DE wallpaper (if detected)"
         [opt_sys]="System-wide deploy (/usr/local/bin, /etc/skel, users)"
         [opt_svc]="Enable systemd services (NetworkManager, bluetooth...)"
@@ -261,7 +266,8 @@ _tui_init_i18n() {
         [conf_v_syu_off]="Skipped (uses current package DB)"
         [conf_k_paths]="Targets"
         [conf_k_notes]="criperto-notes"
-        [conf_v_notes]="Checks latest GitHub release during install"
+        [conf_v_notes]="Installs & sets default app for .md, .txt & plain text"
+        [conf_v_notes_off]="Skipped (leaves text file defaults unchanged)"
         [conf_v_wp_inh]="Inherits active DE wallpaper"
         [conf_v_wp_def]="Uses CripertoOS default-wallpaper.jpg"
         [conf_v_gtk4]="Instant GTK4 CSS live-reload"
@@ -654,6 +660,7 @@ TUI_DIAG_KBD="-"
 TUI_DIAG_WP=""
 TUI_DIAG_GTK4=0
 TUI_DIAG_REMBG=0
+TUI_DIAG_NOTES=0
 TUI_DIAG_HYPR=0
 TUI_DIAG_REPO_CNT=0
 TUI_DIAG_AUR_CNT=0
@@ -788,6 +795,12 @@ _tui_collect_diagnostics_probes() {
         TUI_DIAG_REMBG=0
     fi
 
+    if command -v criperto-notes >/dev/null 2>&1 || pacman -Qq criperto-notes >/dev/null 2>&1; then
+        TUI_DIAG_NOTES=1
+    else
+        TUI_DIAG_NOTES=0
+    fi
+
     if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] && command -v hyprctl >/dev/null 2>&1; then
         TUI_DIAG_HYPR=1
     else
@@ -828,7 +841,7 @@ _tui_collect_diagnostics() {
             declare -p \
                 TUI_DIAG_DE TUI_DIAG_PARU TUI_DIAG_MON_ROWS TUI_DIAG_MON_COUNT \
                 TUI_DIAG_MON_SUMMARY TUI_DIAG_KBD TUI_DIAG_WP TUI_DIAG_GTK4 \
-                TUI_DIAG_REMBG TUI_DIAG_HYPR QS_PKG_MODE TUI_DIAG_REPO_CNT \
+                TUI_DIAG_REMBG TUI_DIAG_NOTES TUI_DIAG_HYPR QS_PKG_MODE TUI_DIAG_REPO_CNT \
                 TUI_DIAG_AUR_CNT TUI_DIAG_INST_CNT TUI_DIAG_NOCTALIA \
                 2>/dev/null | sed 's/^declare -- /declare -g /; s/^declare -a /declare -ga /' > "$_TUI_LOADER_TMP" || true
         ) &
@@ -1096,6 +1109,7 @@ TUI_OPT_INSTALL_PARU=1
 TUI_OPT_MON_IDX=0
 TUI_OPT_GTK4=0
 TUI_OPT_REMBG=0
+TUI_OPT_NOTES=1
 TUI_OPT_INHERIT_WP=1
 TUI_OPT_SYSWIDE=1
 TUI_OPT_SERVICES=1
@@ -1129,6 +1143,7 @@ _tui_init_wizard_defaults() {
     fi
     TUI_OPT_GTK4="$WITH_GTK4_LIVE_CSS"
     TUI_OPT_REMBG=$(( SKIP_REMBG == 1 ? 0 : (TUI_DIAG_REMBG == 1 ? 1 : 0) ))
+    TUI_OPT_NOTES=$(( SKIP_NOTES == 1 ? 0 : 1 ))
     TUI_OPT_INHERIT_WP=$(( DEFAULT_WALLPAPER_ONLY == 1 ? 0 : 1 ))
     TUI_OPT_SYSWIDE=$(( NO_SYSTEM_WIDE == 1 ? 0 : 1 ))
     TUI_OPT_SERVICES=$(( SKIP_SERVICES == 1 ? 0 : 1 ))
@@ -1162,6 +1177,9 @@ _tui_apply_wizard_choices() {
     fi
     if [[ "$SKIP_REMBG" -eq 0 ]]; then
         TUI_INSTALL_REMBG="$TUI_OPT_REMBG"
+    fi
+    if [[ "$SKIP_NOTES" -eq 0 ]]; then
+        TUI_INSTALL_NOTES="$TUI_OPT_NOTES"
     fi
     DEFAULT_WALLPAPER_ONLY=$(( TUI_OPT_INHERIT_WP == 1 ? 0 : 1 ))
     if [[ "$TUI_OPT_SYSWIDE" -eq 1 ]]; then
@@ -1299,7 +1317,11 @@ _tui_screen_confirm_install() {
             r=$((r + 1))
         fi
 
-        _tui_draw_plan_row "$r" "$left" "$inner" "$(_t conf_k_notes)" "[ AUTO ]" "$TC_ACC" "$(_t conf_v_notes)"
+        if [[ "$TUI_OPT_NOTES" -eq 1 ]]; then
+            _tui_draw_plan_row "$r" "$left" "$inner" "$(_t conf_k_notes)" "$b_yes" "$TC_OK" "$(_t conf_v_notes)"
+        else
+            _tui_draw_plan_row "$r" "$left" "$inner" "$(_t conf_k_notes)" "$b_no" "$TC_MUTED" "$(_t conf_v_notes_off)"
+        fi
         r=$((r + 1))
 
         local priv_bdg="[ TTY ]" priv_col="$TC_MUTED"
@@ -1386,6 +1408,9 @@ _tui_screen_install_wizard() {
         fi
         if [[ "$SKIP_REMBG" -eq 0 ]]; then
             item_ids+=("rembg")
+        fi
+        if [[ "$SKIP_NOTES" -eq 0 ]]; then
+            item_ids+=("install_notes")
         fi
         if [[ "$NO_WALLPAPER" -eq 0 ]]; then
             item_ids+=("inherit_wp")
@@ -1497,6 +1522,14 @@ _tui_screen_install_wizard() {
                         row_label="  $prefix $(_t opt_rembg)"
                     fi
                     ;;
+                install_notes)
+                    prefix="$([[ "$TUI_OPT_NOTES" -eq 1 ]] && printf '[x]' || printf '[ ]')"
+                    if [[ "$TUI_DIAG_NOTES" -eq 1 ]]; then
+                        row_label="  $prefix $(_t opt_notes_done)"
+                    else
+                        row_label="  $prefix $(_t opt_notes)"
+                    fi
+                    ;;
                 inherit_wp)
                     prefix="$([[ "$TUI_OPT_INHERIT_WP" -eq 1 ]] && printf '[x]' || printf '[ ]')"
                     row_label="  $prefix $(_t opt_wp)"
@@ -1599,6 +1632,9 @@ _tui_screen_install_wizard() {
                         ;;
                     rembg)
                         [[ "$TUI_DIAG_REMBG" -eq 0 ]] && TUI_OPT_REMBG=$((1 - TUI_OPT_REMBG))
+                        ;;
+                    install_notes)
+                        TUI_OPT_NOTES=$((1 - TUI_OPT_NOTES))
                         ;;
                     inherit_wp)  TUI_OPT_INHERIT_WP=$((1 - TUI_OPT_INHERIT_WP)) ;;
                     system_wide) TUI_OPT_SYSWIDE=$((1 - TUI_OPT_SYSWIDE)) ;;
@@ -2241,6 +2277,11 @@ _tui_sim_install_pipeline() {
             log_info "Simulado: gtk4-live-css omitido (se conserva gtk4 oficial)"
         fi
     fi
+    if [[ "${TUI_INSTALL_NOTES:-1}" -eq 1 ]]; then
+        log_ok "Simulado: criperto-notes instalada y fijada como app predeterminada (.md, .txt, texto)"
+    else
+        log_info "Simulado: criperto-notes omitida"
+    fi
     _tui_sim_pause
 
     log_step "[DRY-RUN] Fase 2: Repositorios (CripertoShell & Hyprland-config)"
@@ -2314,6 +2355,12 @@ _tui_sim_uninstall_pipeline() {
     fi
     if [[ "${TUI_UNINSTALL_OTHER_USERS:-1}" -eq 1 ]]; then
         log_ok "Simulado: limpieza de /etc/skel y otros usuarios locales"
+        if [[ "${TUI_INSTALL_NOTES:-1}" -eq 1 ]]; then
+            log_ok "Simulado: criperto-notes instalada y fijada como app predeterminada (.md, .txt, texto)"
+        else
+            log_info "Simulado: criperto-notes omitida"
+        fi
+        _verify_critical_packages_sim 2>/dev/null || true
     fi
     _tui_sim_pause
 
