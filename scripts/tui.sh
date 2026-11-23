@@ -2564,14 +2564,14 @@ _tui_play_intro() {
 _tui_screen_home() {
     local sel=0
     while true; do
-        local -a opt_ids=("install" "verify")
-        local -a opt_labels=("1) $(_t menu_install)" "2) $(_t menu_verify)")
+        local -a opt_ids=()
+        local -a opt_labels=()
         if _tui_is_installed; then
-            opt_ids+=("uninstall" "quit")
-            opt_labels+=("3) $(_t menu_uninstall)" "4) $(_t menu_quit)")
+            opt_ids=("install" "verify" "uninstall" "quit")
+            opt_labels=("1) $(_t menu_install)" "2) $(_t menu_verify)" "3) $(_t menu_uninstall)" "4) $(_t menu_quit)")
         else
-            opt_ids+=("quit")
-            opt_labels+=("3) $(_t menu_quit)")
+            opt_ids=("install" "quit")
+            opt_labels=("1) $(_t menu_install)" "2) $(_t menu_quit)")
         fi
         local opt_cnt="${#opt_ids[@]}"
         [[ "$sel" -ge "$opt_cnt" ]] && sel=$((opt_cnt - 1))
