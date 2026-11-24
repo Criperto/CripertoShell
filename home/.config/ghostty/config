@@ -1,0 +1,26 @@
+# Tema dinámico (Matugen)
+config-file = ?~/.cache/wal/colors-ghostty.conf
+
+# Tipografía (sincronizada por CripertoShell Settings)
+font-family = Google Sans Code
+font-size = 12
+
+# Cursor
+cursor-style = underline
+cursor-style-blink = true
+
+# Ventana, transparencia y blur
+background-opacity = 0.50
+background-blur = true
+window-decoration = false
+window-padding-x = 10
+window-padding-y = 10
+
+# Comportamiento (paridad con kitty.conf)
+confirm-close-surface = false
+scrollbar = never
+window-vsync = false
+shell-integration-features = no-cursor
+
+# Atajos
+keybind = ctrl+backspace=text:\x17

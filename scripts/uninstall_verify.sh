@@ -176,7 +176,7 @@ _uninstall_user_tree() {
             _sys_exec "$target_home" rm -rf "$cfg_dir/$base"
         done < <(find "$HOME_SRC/.config" -mindepth 1 -maxdepth 1 -print0)
     else
-        for base in fastfetch kitty Kvantum qt5ct qt6ct gtk-3.0 gtk-4.0 matugen wal xdg-desktop-portal xsettingsd mpv fontconfig; do
+        for base in fastfetch kitty ghostty alacritty foot wezterm Kvantum qt5ct qt6ct gtk-3.0 gtk-4.0 matugen wal xdg-desktop-portal xsettingsd mpv fontconfig; do
             _sys_exec "$target_home" rm -rf "$cfg_dir/$base"
         done
     fi

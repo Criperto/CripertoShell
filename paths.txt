@@ -16,6 +16,10 @@
 .config/gtk-4.0/windows-assets
 .config/kitty/kitty.conf
 .config/kitty/current-theme.conf
+.config/ghostty/config
+.config/alacritty/alacritty.toml
+.config/foot/foot.ini
+.config/wezterm/wezterm.lua
 .config/Kvantum/kvantum.kvconfig
 .config/Kvantum/pywal
 .config/matugen/config.toml
@@ -24,6 +28,10 @@
 .config/matugen/templates/colors
 .config/matugen/templates/colors.sh
 .config/matugen/templates/colors-kitty.conf
+.config/matugen/templates/colors-ghostty.conf
+.config/matugen/templates/colors-alacritty.toml
+.config/matugen/templates/colors-foot.ini
+.config/matugen/templates/colors-wezterm.lua
 .config/matugen/templates/colors-hyprland.conf
 .config/matugen/templates/gtk-wal-colors.css
 .config/matugen/templates/pywal.json

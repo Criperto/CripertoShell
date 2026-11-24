@@ -2113,7 +2113,7 @@ if [[ -d "$SKEL_DIR" ]]; then
     if [[ ! -f "$XDG_CONFIG_HOME/hypr/hyprland.lua" && ! -f "$XDG_CONFIG_HOME/hypr/hyprland.conf" && -d "$SKEL_DIR/.config/hypr" ]]; then
         _copy_missing_tree "$SKEL_DIR/.config/hypr" "$XDG_CONFIG_HOME/hypr"
     fi
-    for rel in fastfetch kitty Kvantum qt5ct qt6ct gtk-3.0 gtk-4.0 wal; do
+    for rel in fastfetch kitty ghostty alacritty foot wezterm matugen mpv fontconfig xdg-desktop-portal xsettingsd Kvantum qt5ct qt6ct gtk-3.0 gtk-4.0 wal; do
         _copy_missing_tree "$SKEL_DIR/.config/$rel" "$XDG_CONFIG_HOME/$rel"
     done
     for theme in CripertoGTK CripertoBridge; do

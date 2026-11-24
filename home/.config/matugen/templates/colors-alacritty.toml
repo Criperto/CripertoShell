@@ -1,0 +1,31 @@
+[colors.primary]
+background = "{{colors.background.default.hex}}"
+foreground = "{{colors.foreground.default.hex}}"
+
+[colors.cursor]
+text = "{{colors.background.default.hex}}"
+cursor = "{{colors.cursor.default.hex}}"
+
+[colors.selection]
+text = "{{colors.background.default.hex}}"
+background = "{{colors.foreground.default.hex}}"
+
+[colors.normal]
+black = "{{colors.color0.default.hex}}"
+red = "{{colors.color1.default.hex}}"
+green = "{{colors.color2.default.hex}}"
+yellow = "{{colors.color3.default.hex}}"
+blue = "{{colors.color4.default.hex}}"
+magenta = "{{colors.color5.default.hex}}"
+cyan = "{{colors.color6.default.hex}}"
+white = "{{colors.color7.default.hex}}"
+
+[colors.bright]
+black = "{{colors.color8.default.hex}}"
+red = "{{colors.color9.default.hex}}"
+green = "{{colors.color10.default.hex}}"
+yellow = "{{colors.color11.default.hex}}"
+blue = "{{colors.color12.default.hex}}"
+magenta = "{{colors.color13.default.hex}}"
+cyan = "{{colors.color14.default.hex}}"
+white = "{{colors.color15.default.hex}}"
