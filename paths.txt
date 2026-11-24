@@ -17,6 +17,7 @@
 .config/kitty/kitty.conf
 .config/kitty/current-theme.conf
 .config/ghostty/config
+.config/ghostty/gtk.css
 .config/alacritty/alacritty.toml
 .config/foot/foot.ini
 .config/wezterm/wezterm.lua

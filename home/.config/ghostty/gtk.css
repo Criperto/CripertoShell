@@ -1,0 +1,10 @@
+/* Limpiar fondo global de ~/.config/gtk-4.0/gtk.css (gtk-pywal.sh)
+   para que background-opacity de Ghostty funcione correctamente en Hyprland. */
+window,
+window.background,
+.background,
+headerbar,
+tabbar {
+    background-color: transparent;
+    background-image: none;
+}

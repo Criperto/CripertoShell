@@ -1,5 +1,6 @@
-# Tema dinámico (Matugen)
+# Tema dinámico (Matugen) y override GTK4 transparente
 config-file = ?~/.cache/wal/colors-ghostty.conf
+gtk-custom-css = ~/.config/ghostty/gtk.css
 
 # Tipografía (sincronizada por CripertoShell Settings)
 font-family = Google Sans Code
