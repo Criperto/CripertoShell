@@ -1,37 +1,62 @@
-# CripertoShell (CripertoOS Installer)
+<div align="center">
 
-[🇦🇷 Español (Argentina)](#español-argentina) | [🇺🇸 English](#english)
+# CripertoShell
 
-Instalador unificado y dotfiles completos para **Arch Linux + Hyprland + Quickshell (CripertoShell) + Matugen**.
+**Un entorno de escritorio completo sobre Hyprland y Quickshell para Arch Linux — colores dinámicos Material You, efectos en tiempo real y todo configurable desde su propia interfaz.**
+
+[🇦🇷 Español (Argentina)](#español-argentina) · [🇺🇸 English](#english) · [Guía técnica (`SETUP.md`)](SETUP.md)
+
+</div>
 
 ---
 
 ## Español (Argentina)
 
-Este es el **repositorio principal de instalación** de **CripertoOS / CripertoShell**. Centraliza el script instalador (`setup.sh`), las dependencias del sistema, las plantillas de color dinámico y las configuraciones base de escritorio, descargando e integrando automáticamente los repositorios de **Quickshell** e **Hyprland**.
+**CripertoShell** son mis dotfiles completos listos para instalar y usar: combinan **Hyprland** (configurado en Lua), un shell propio hecho desde cero en **Quickshell (QML + Rust)** y generación de temas dinámicos con **Matugen** para que el shell, tus ventanas GTK/Qt y tu terminal cambien de color al unísono con cada fondo de pantalla.
 
-### Ecosistema de repositorios
+La idea es simple: que tengas un escritorio moderno, fluido y coherente **sin tener que pasarte horas editando configs a mano**, pero conservando el control total cuando quieras meter mano.
 
-| Repositorio | Rol | Ubicación final al instalar |
-|---|---|---|
-| [**Criperto/CripertoShell**](https://github.com/Criperto/CripertoShell) *(este repo)* | Instalador TUI (`setup.sh`), `paquetes.txt`, plantillas Matugen, dotfiles GTK/Qt/Terminales y `/etc/skel` | Repo de instalación + `~/.config/*` |
-| [**Criperto/Quickshell-config**](https://github.com/Criperto/Quickshell-config) | Shell de escritorio **CripertoShell** (QML), binario Rust `qs-helper` y temas GTK/Qt | `~/.config/quickshell/` |
-| [**Criperto/Hyprland-config**](https://github.com/Criperto/Hyprland-config) | Configuración modular de Hyprland en Lua con overrides en `local/*.local.lua` | `~/.config/hypr/` |
+### Qué incluye este entorno
 
-### Características principales
+- **Material You en todo el escritorio:** Al cambiar el wallpaper, **Matugen** recalcula la paleta al instante y la sincroniza en Quickshell, Hyprland, **GTK 3 / GTK 4** (`CripertoGTK`), **Qt 5 / Qt 6** (`Kvantum` + `qt5ct`/`qt6ct`) y terminales.
+- **Centro de Control integrado (`Super + I`):** Configurá prácticamente todo desde la UI sin tocar código: bordes, opacidad, shaders y variantes de blur de Hyprland, animaciones, monitores/workspaces, idioma y teclado, fuentes del sistema, iconos y cursores, atajos de teclado, audio/PipeWire, Wi-Fi, Bluetooth, energía y más.
+- **Lockscreen personalizable con efecto de profundidad (`Super + L`):** Pantalla de bloqueo nativa en Wayland (`WlSessionLock`) con editor visual de widgets, relojes y recorte automático del fondo (*subject cutout* vía `rembg` opcional) para superponer reloj/elementos detrás del personaje o sujeto del wallpaper.
+- **Productividad y launchers rápidos:**
+  - Barra superior minimalista y **Dock** flotante con zoom suave y preview de ventanas.
+  - **Overview de workspaces** (`Super + Tab`) y **Alt + Tab** con miniaturas en vivo.
+  - **Side Panel** (`Super + Q`) con widgets, buscador de wallpapers online/local (`Super + A`), reproductor, clima y notificaciones.
+  - **App Launcher** (`Alt + Space`), historial de **Clipboard** (`Super + V`), selector de **Emojis** (`Super + .`), lanzador rápido de comandos y visor gráfico de atajos (`Super + /`).
+- **Game Overlay & Gamemode (`Super + G`):** Overlay rápido para estadísticas, audio y energía; al activar Gamemode se apagan automáticamente blur, sombras, redondeado y animaciones para exprimir FPS.
+- **Pantalla de bienvenida:** Asistente en el primer inicio para instalar navegadores, explorador de archivos, terminal preferida y ajustar apariencia base.
+- **Soporte multi-terminal:** Configuraciones y plantillas de color incluidas para **Kitty** (por defecto), **Ghostty**, **Alacritty**, **Foot** y **WezTerm**, sincronizadas con las fuentes y transparencia desde Ajustes.
+- **Multi-idioma y multi-monitor:** Traducido a **10 idiomas** (incluido *Español Argentina*) y pensado para setups con una o múltiples pantallas.
 
-- **Shell completo en Quickshell:** Barra superior y dock dinámicos, launcher de apps/clipboard/emojis, overview de workspaces, panel lateral, menú de energía (`wlogout`), lockscreen personalizable (`WlSessionLock`), OSD unificado, overlay de juegos, asistente de bienvenida (`welcome`), diálogo de `polkit`/`sudo` (`asksudo`) y Centro de Control (`settings`).
-- **Configuración de Hyprland desacoplada:** Los `.lua` originales quedan limpios como valores por defecto; cualquier ajuste desde UI o script usa copias locales en `~/.config/hypr/local/*.local.lua` (ignoradas por Git).
-- **Colores dinámicos con Matugen:** Al cambiar el wallpaper, `qs-helper theme` + `matugen` regeneran al instante la paleta para CripertoShell, Hyprland, **GTK 3 / GTK 4** (`CripertoGTK`), **Qt5 / Qt6** (`Kvantum` + `qt5ct`/`qt6ct`) y terminales.
-- **Soporte multi-terminal:** Configs base y plantillas Matugen listas para **Kitty** (por defecto), **Ghostty** (con CSS GTK4 transparente), **Alacritty**, **Foot** y **WezTerm**, sincronizadas con fuentes y opacidad de ventana desde Settings.
-- **Instalador TUI reversible:** Incluye detección de hardware/monitores/teclado, backup automático en `~/.local/state/criperto-os/`, soporte `/etc/skel`, verificación de entorno (`--check-only`) y desinstalación limpia (`--uninstall`).
+### Atajos principales
 
-### Requisitos
+| Atajo | Acción |
+|---|---|
+| `Super + Enter` | Abrir terminal |
+| `Alt + Space` | Buscador de aplicaciones |
+| `Super + Tab` | Overview de workspaces y ventanas |
+| `Alt + Tab` | Cambiar entre ventanas abiertas |
+| `Super + I` | Centro de Control (Ajustes) |
+| `Super + Q` | Panel lateral rápido |
+| `Super + B` / `Super + A` | Selector de wallpaper / Buscador de wallpapers |
+| `Super + X` | Menú general del sistema |
+| `Super + V` | Historial del portapapeles |
+| `Super + .` | Selector de emojis |
+| `Super + G` | Game Overlay |
+| `Super + L` | Bloquear pantalla |
+| `Super + Esc` | Menú de energía / cierre de sesión |
+| `Super + /` | Visor interactivo de atajos |
+| `Print` / `Super + Shift + S` | Captura de pantalla / recorte por área |
+| `Super + R` / `Super + Shift + R` | Grabar pantalla / área |
 
-- **Arch Linux** o derivada compatible con `pacman` (el instalador ofrece instalar `paru` si no está presente).
-- Se recomienda no instalar sobre un sistema productivo sin revisar primero [`paquetes.txt`](paquetes.txt).
+*(Podés editar, reasignar o agregar cualquier atajo directo desde **Ajustes → Atajos**.)*
 
-### Instalación rápida
+### Instalación (Arch Linux y derivadas)
+
+El instalador incluye una interfaz interactiva en terminal (TUI), detecta tus monitores y teclado, hace respaldo previo de tus dotfiles actuales y permite desinstalar todo limpiamente si querés volver atrás:
 
 ```bash
 git clone https://github.com/Criperto/CripertoShell.git
@@ -40,76 +65,66 @@ chmod +x setup.sh
 ./setup.sh
 ```
 
-> [!TIP]
-> Podés probar la interfaz TUI y ver todo lo que haría sin tocar tu sistema ejecutando `./setup.sh --test`.
+Opciones prácticas para arrancar:
 
-### Opciones útiles de `setup.sh`
+- **`./setup.sh --test`**: probá la TUI completa en modo simulación sin tocar nada de tu sistema.
+- **`./setup.sh --check-only`**: revisá qué dependencias, fuentes o configuraciones tenés o faltan.
+- **`./setup.sh --uninstall`**: revierte la instalación restaurando tus configuraciones anteriores.
+- **`./setup.sh --help`**: mirá todas las flags disponibles (ver también [`SETUP.md`](SETUP.md)).
 
-| Flag | Descripción |
-|---|---|
-| `--test` | Simulación (*dry-run*): recorre toda la TUI sin modificar archivos |
-| `--check-only` | Audita dependencias, repositorios, caché de paleta y symlinks sin escribir cambios |
-| `--uninstall` | Restaura tus archivos previos desde el baseline de `~/.local/state/criperto-os/` |
-| `-y`, `--yes` | Acepta confirmaciones automáticamente |
-| `--syu` / `--no-syu` | Fuerza u omite `pacman -Syu` previo |
-| `--skip-pkgs` | Omite la instalación de paquetes (`paquetes.txt`) |
-| `--skip-clone` | Omite `git clone/pull` (usa los repos ya presentes o el fallback local) |
-| `--qs-bin` / `--qs-git` | Elige `quickshell` precompilado (`extra`) o `quickshell-git` (AUR) |
-| `--no-tui` | Ejecuta el instalador en modo consola clásico sin TUI |
+### Stack principal
 
-Para ver todas las opciones disponibles ejecutá `./setup.sh --help` o leé la guía técnica completa en [`SETUP.md`](SETUP.md).
-
-### Estructura del repositorio
-
-```text
-.
-├── setup.sh                   # Instalador principal (TUI + CLI)
-├── snapshot.sh                # Sincronización y sanitización de dotfiles desde $HOME
-├── paquetes.txt               # Lista documentada de dependencias (pacman + AUR)
-├── paths.txt                  # Rutas de dotfiles genéricos en ~/.config/
-├── SETUP.md                   # Guía de arquitectura, cadena de colores y troubleshooting
-├── scripts/                   # Módulos del instalador (TUI, paquetes, hardware/temas, uninstall)
-└── home/.config/              # Configs base: alacritty, fastfetch, fontconfig, foot, ghostty,
-                               # gtk-3.0, gtk-4.0, kitty, Kvantum, matugen, mpv, qt5ct, qt6ct,
-                               # wezterm, xdg-desktop-portal, xsettingsd
-```
-
-### Créditos y licencias
-
-- Código y configuraciones propias bajo [`LICENSE`](LICENSE) (GNU GPL v3.0).
-- Fuentes, iconos y temas de terceros detallados en [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md).
-- Créditos del fondo por defecto en [`WALLPAPER_CREDITS.txt`](WALLPAPER_CREDITS.txt).
+- **Compositor:** Hyprland (configuración modular en Lua)
+- **Shell:** Quickshell (Qt6 / QML + Wayland + utilidades nativas en Rust)
+- **Temas dinámicos:** Matugen + Kvantum + `CripertoGTK`
+- **Tipografía por defecto:** Google Sans & Google Sans Code
+- **Licencia:** GNU GPL v3.0 ([`LICENSE`](LICENSE)) · Avisos de terceros en [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) y [`WALLPAPER_CREDITS.txt`](WALLPAPER_CREDITS.txt).
 
 ---
 
 ## English
 
-Main installer and full dotfiles suite for **Arch Linux + Hyprland + Quickshell (CripertoShell) + Matugen**.
+**CripertoShell** is a complete **Arch Linux + Hyprland + Quickshell** dotfiles setup built to feel like a cohesive desktop environment out of the box — featuring **Matugen** Material You dynamic colors, live compositor effects, and a built-in Control Center so you almost never have to tweak config files manually.
 
-This is the **main installation repository** for **CripertoOS / CripertoShell**. It houses the installer script (`setup.sh`), package list, Material You templates, and base system dotfiles, while automatically fetching and wiring the standalone **Quickshell** and **Hyprland** configuration repositories.
+### Highlights
 
-### Repository ecosystem
+- **System-wide Material You theming:** Changing your wallpaper automatically updates colors across Quickshell, Hyprland, **GTK 3 / GTK 4** (`CripertoGTK`), **Qt 5 / Qt 6** (`Kvantum` + `qt5ct`/`qt6ct`), and supported terminals.
+- **Built-in Settings App (`Super + I`):** Adjust Hyprland gaps, opacity, borders, blur variants, animations, displays/workspaces, keyboard layout & language, system fonts, icon/cursor themes, shortcuts, PipeWire audio, Wi-Fi, Bluetooth, and power settings directly from the UI.
+- **Customizable Wayland Lockscreen (`Super + L`):** `WlSessionLock`-based lockscreen with editable widget layouts and optional AI subject cutout (`rembg`) for depth-effect wallpapers.
+- **Desktop workflow & launchers:**
+  - Top status bar + floating auto-hide **Dock** with smooth zoom and window previews.
+  - **Workspace Overview** (`Super + Tab`) & **Alt + Tab** live window switcher.
+  - **Side Panel** (`Super + Q`) with quick toggles, wallpaper browser (`Super + A`), media controls, weather, and notifications.
+  - **App Launcher** (`Alt + Space`), **Clipboard history** (`Super + V`), **Emoji picker** (`Super + .`), and visual **Shortcuts Viewer** (`Super + /`).
+- **Game Overlay & Gamemode (`Super + G`):** Quick stats/audio overlay plus one-click Gamemode that strips blur, shadows, rounding, and shell animations while gaming.
+- **First-boot Welcome Wizard:** Guided initial setup to install browsers, pick your file manager/terminal, and tune basic Hyprland visuals.
+- **Multi-terminal ready:** Pre-styled configs & Matugen color templates for **Kitty** (default), **Ghostty** (transparent GTK4 CSS included), **Alacritty**, **Foot**, and **WezTerm**, synced with Settings font and opacity sliders.
+- **10 Languages & Multi-monitor ready:** Built-in localization across 10 languages and native multi-screen support.
 
-| Repository | Role | Target path |
-|---|---|---|
-| [**Criperto/CripertoShell**](https://github.com/Criperto/CripertoShell) *(this repo)* | TUI installer (`setup.sh`), `paquetes.txt`, Matugen templates, GTK/Qt/Terminal configs & `/etc/skel` | Installer repo + `~/.config/*` |
-| [**Criperto/Quickshell-config**](https://github.com/Criperto/Quickshell-config) | **CripertoShell** desktop shell (QML), Rust `qs-helper` binary & GTK/Qt themes | `~/.config/quickshell/` |
-| [**Criperto/Hyprland-config**](https://github.com/Criperto/Hyprland-config) | Modular Hyprland Lua config with clean defaults and `local/*.local.lua` overrides | `~/.config/hypr/` |
+### Key shortcuts
 
-### Key features
+| Shortcut | Action |
+|---|---|
+| `Super + Enter` | Open terminal |
+| `Alt + Space` | App launcher |
+| `Super + Tab` | Workspace & window overview |
+| `Alt + Tab` | Switch open windows |
+| `Super + I` | Settings Control Center |
+| `Super + Q` | Quick Side Panel |
+| `Super + B` / `Super + A` | Wallpaper picker / Wallpaper search |
+| `Super + X` | General system menu |
+| `Super + V` | Clipboard history |
+| `Super + .` | Emoji picker |
+| `Super + G` | Game Overlay |
+| `Super + L` | Lock screen |
+| `Super + Esc` | Power menu |
+| `Super + /` | Interactive shortcuts viewer |
+| `Print` / `Super + Shift + S` | Screenshot / Area snip |
+| `Super + R` / `Super + Shift + R` | Screen recording / Region |
 
-- **Complete Quickshell desktop:** Top bar & dock, app/clipboard/emoji launcher, workspace overview, side panel, power menu (`wlogout`), customizable lockscreen (`WlSessionLock`), unified OSD, game overlay, welcome setup wizard (`welcome`), Polkit/`sudo` askpass dialogs (`asksudo`), and Settings app.
-- **Clean Hyprland override layering:** Tracked `.lua` files remain untouched as clean defaults; UI edits and scripts write to `~/.config/hypr/local/*.local.lua` (Git-ignored).
-- **Dynamic Matugen color pipeline:** Changing wallpapers regenerates themes across CripertoShell, Hyprland, **GTK 3 / GTK 4** (`CripertoGTK`), **Qt5 / Qt6** (`Kvantum` + `qt5ct`/`qt6ct`), and supported terminals.
-- **Multi-terminal support:** Preconfigured bases and Matugen templates for **Kitty** (default), **Ghostty** (with transparent GTK4 CSS override), **Alacritty**, **Foot**, and **WezTerm**, synced with Settings font and window opacity controls.
-- **Reversible TUI installer:** Detects monitors/keyboard layouts, stores baseline snapshots in `~/.local/state/criperto-os/`, populates `/etc/skel`, and supports `--check-only` audits and `--uninstall` rollback.
+### Installation (Arch Linux & derivatives)
 
-### Requirements
-
-- **Arch Linux** (or Arch-based distribution using `pacman`; the installer can bootstrap `paru` if missing).
-- Review [`paquetes.txt`](paquetes.txt) before running on an existing daily-driver machine.
-
-### Quick start
+The interactive TUI installer handles dependencies (`pacman` + `paru`), monitor/keyboard detection, baseline backups for safe rollback, and environment checks:
 
 ```bash
 git clone https://github.com/Criperto/CripertoShell.git
@@ -118,27 +133,17 @@ chmod +x setup.sh
 ./setup.sh
 ```
 
-> [!TIP]
-> You can safely preview the entire TUI flow without changing your system using `./setup.sh --test`.
+Useful installer flags:
 
-### Common `setup.sh` flags
+- **`./setup.sh --test`**: preview the full TUI in dry-run mode without modifying your system.
+- **`./setup.sh --check-only`**: audit packages, configs, palette cache, and symlinks read-only.
+- **`./setup.sh --uninstall`**: revert changes cleanly from your pre-install backup.
+- **`./setup.sh --help`**: display all available options (also see [`SETUP.md`](SETUP.md)).
 
-| Flag | Description |
-|---|---|
-| `--test` | Dry-run mode to preview the TUI without modifying the system |
-| `--check-only` | Audits packages, repos, palette cache, and symlinks read-only |
-| `--uninstall` | Restores previous files from `~/.local/state/criperto-os/` baseline |
-| `-y`, `--yes` | Auto-accept prompts |
-| `--syu` / `--no-syu` | Force or skip `pacman -Syu` before installing packages |
-| `--skip-pkgs` | Skip package installation (`paquetes.txt`) |
-| `--skip-clone` | Skip `git clone/pull` and keep existing repos or bundled fallbacks |
-| `--qs-bin` / `--qs-git` | Install prebuilt `quickshell` (`extra`) or build `quickshell-git` (AUR) |
-| `--no-tui` | Run in classic CLI mode without TUI |
+### Core stack
 
-Run `./setup.sh --help` for the full list or check [`SETUP.md`](SETUP.md) for architecture details and troubleshooting.
-
-### License & Credits
-
-- Own scripts and configs are licensed under [`LICENSE`](LICENSE) (GNU GPL v3.0).
-- Third-party fonts, icons, and themes are documented in [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md).
-- Default wallpaper attribution is in [`WALLPAPER_CREDITS.txt`](WALLPAPER_CREDITS.txt).
+- **Compositor:** Hyprland (modular Lua configuration)
+- **Shell:** Quickshell (Qt6 / QML + Wayland + native Rust helper)
+- **Dynamic theming:** Matugen + Kvantum + `CripertoGTK`
+- **Default fonts:** Google Sans & Google Sans Code
+- **License:** GNU GPL v3.0 ([`LICENSE`](LICENSE)) · Third-party credits in [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) & [`WALLPAPER_CREDITS.txt`](WALLPAPER_CREDITS.txt).
