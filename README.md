@@ -2,7 +2,7 @@
 
 # CripertoShell
 
-**Un entorno de escritorio completo sobre Hyprland y Quickshell para Arch Linux — colores dinámicos Material You, efectos en tiempo real y todo configurable desde su propia interfaz.**
+**Un entorno de escritorio completo sobre Hyprland y Quickshell para Arch Linux — colores dinámicos, efectos en tiempo real y todo configurable.**
 
 [🇦🇷 Español (Argentina)](#español-argentina) · [🇺🇸 English](#english) · [Guía técnica (`SETUP.md`)](SETUP.md)
 
@@ -12,20 +12,20 @@
 
 ## Español (Argentina)
 
-**CripertoShell** son mis dotfiles completos listos para instalar y usar: combinan **Hyprland** (configurado en Lua), un shell propio hecho desde cero en **Quickshell (QML + Rust)** y generación de temas dinámicos con **Matugen** para que el shell, tus ventanas GTK/Qt y tu terminal cambien de color al unísono con cada fondo de pantalla.
+**CripertoShell** son mis dotfiles completos listos para instalar y usar: combinan **Hyprland**, un shell propio hecho desde cero en **Quickshell** y generación de temas dinámicos con **Matugen** para que el shell, tus ventanas GTK/Qt y tu terminal cambien de color al unísono con cada fondo de pantalla.
 
-La idea es simple: que tengas un escritorio moderno, fluido y coherente **sin tener que pasarte horas editando configs a mano**, pero conservando el control total cuando quieras meter mano.
+La idea es simple: que tengas un escritorio moderno, fluido y coherente **sin tener que pasarte horas editando .configs a mano o escribiendo comandos en la terminal**, pero conservando el control total cuando quieras meterle mano.
 
 ### Qué incluye este entorno
 
-- **Material You en todo el escritorio:** Al cambiar el wallpaper, **Matugen** recalcula la paleta al instante y la sincroniza en Quickshell, Hyprland, **GTK 3 / GTK 4** (`CripertoGTK`), **Qt 5 / Qt 6** (`Kvantum` + `qt5ct`/`qt6ct`) y terminales.
+- **Colores dinámicos en base al fondo de pantalla:** Al cambiar el fondo de pantalla, **Matugen**  genera la paleta al instante y la sincroniza en Quickshell, Hyprland, **GTK 3 / GTK 4** (`CripertoGTK`), **Qt 5 / Qt 6** (`Kvantum` + `qt5ct`/`qt6ct`) y terminales.
 - **Centro de Control integrado (`Super + I`):** Configurá prácticamente todo desde la UI sin tocar código: bordes, opacidad, shaders y variantes de blur de Hyprland, animaciones, monitores/workspaces, idioma y teclado, fuentes del sistema, iconos y cursores, atajos de teclado, audio/PipeWire, Wi-Fi, Bluetooth, energía y más.
-- **Lockscreen personalizable con efecto de profundidad (`Super + L`):** Pantalla de bloqueo nativa en Wayland (`WlSessionLock`) con editor visual de widgets, relojes y recorte automático del fondo (*subject cutout* vía `rembg` opcional) para superponer reloj/elementos detrás del personaje o sujeto del wallpaper.
+- **Lockscreen personalizable con efecto de profundidad (`Super + L`):** Pantalla de bloqueo en quickshell con editor visual de widgets, relojes y recorte automático del fondo (*subject cutout* vía `rembg` opcional) para superponer reloj/elementos detrás del personaje o sujeto del fondo de pantalla.
 - **Productividad y launchers rápidos:**
   - Barra superior minimalista y **Dock** flotante con zoom suave y preview de ventanas.
-  - **Overview de workspaces** (`Super + Tab`) y **Alt + Tab** con miniaturas en vivo.
-  - **Side Panel** (`Super + Q`) con widgets, buscador de wallpapers online/local (`Super + A`), reproductor, clima y notificaciones.
-  - **App Launcher** (`Alt + Space`), historial de **Clipboard** (`Super + V`), selector de **Emojis** (`Super + .`), lanzador rápido de comandos y visor gráfico de atajos (`Super + /`).
+  - **Vista previa de los escritorios** (`Super + Tab`) y **Alt + Tab** con miniaturas en vivo.
+  - **Panel Lateral** (`Super + Q`) con ajustes rápidos personalizables, calendario, clima y notificaciones.
+  - **Lanzador de aplicaciones** (`Alt + Space`), historial de **portapapeles** (`Super + V`), selector de **Emojis** (`Super + .`), lanzador rápido de comandos y una variante del lanzador de aplicaciones personalizable al estilo rofi.
 - **Game Overlay & Gamemode (`Super + G`):** Overlay rápido para estadísticas, audio y energía; al activar Gamemode se apagan automáticamente blur, sombras, redondeado y animaciones para exprimir FPS.
 - **Pantalla de bienvenida:** Asistente en el primer inicio para instalar navegadores, explorador de archivos, terminal preferida y ajustar apariencia base.
 - **Soporte multi-terminal:** Configuraciones y plantillas de color incluidas para **Kitty** (por defecto), **Ghostty**, **Alacritty**, **Foot** y **WezTerm**, sincronizadas con las fuentes y transparencia desde Ajustes.
@@ -75,7 +75,7 @@ Opciones prácticas para arrancar:
 ### Stack principal
 
 - **Compositor:** Hyprland (configuración modular en Lua)
-- **Shell:** Quickshell (Qt6 / QML + Wayland + utilidades nativas en Rust)
+- **Shell:** Quickshell (Qt6 / QML + Wayland + utilidades propias en Rust)
 - **Temas dinámicos:** Matugen + Kvantum + `CripertoGTK`
 - **Tipografía por defecto:** Google Sans & Google Sans Code
 - **Licencia:** GNU GPL v3.0 ([`LICENSE`](LICENSE)) · Avisos de terceros en [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) y [`WALLPAPER_CREDITS.txt`](WALLPAPER_CREDITS.txt).
@@ -84,22 +84,24 @@ Opciones prácticas para arrancar:
 
 ## English
 
-**CripertoShell** is a complete **Arch Linux + Hyprland + Quickshell** dotfiles setup built to feel like a cohesive desktop environment out of the box — featuring **Matugen** Material You dynamic colors, live compositor effects, and a built-in Control Center so you almost never have to tweak config files manually.
+**CripertoShell** is my complete, ready-to-use dotfiles setup: combining **Hyprland**, a custom desktop shell built from scratch in **Quickshell**, and dynamic theming via **Matugen** so the shell, GTK/Qt apps, and your terminal shift colors seamlessly with every wallpaper.
+
+The idea is simple: a modern, fluid, and cohesive desktop **without spending hours editing `.conf` files by hand or typing terminal commands**, while still keeping full control whenever you want to tweak things yourself.
 
 ### Highlights
 
-- **System-wide Material You theming:** Changing your wallpaper automatically updates colors across Quickshell, Hyprland, **GTK 3 / GTK 4** (`CripertoGTK`), **Qt 5 / Qt 6** (`Kvantum` + `qt5ct`/`qt6ct`), and supported terminals.
-- **Built-in Settings App (`Super + I`):** Adjust Hyprland gaps, opacity, borders, blur variants, animations, displays/workspaces, keyboard layout & language, system fonts, icon/cursor themes, shortcuts, PipeWire audio, Wi-Fi, Bluetooth, and power settings directly from the UI.
-- **Customizable Wayland Lockscreen (`Super + L`):** `WlSessionLock`-based lockscreen with editable widget layouts and optional AI subject cutout (`rembg`) for depth-effect wallpapers.
-- **Desktop workflow & launchers:**
-  - Top status bar + floating auto-hide **Dock** with smooth zoom and window previews.
-  - **Workspace Overview** (`Super + Tab`) & **Alt + Tab** live window switcher.
-  - **Side Panel** (`Super + Q`) with quick toggles, wallpaper browser (`Super + A`), media controls, weather, and notifications.
-  - **App Launcher** (`Alt + Space`), **Clipboard history** (`Super + V`), **Emoji picker** (`Super + .`), and visual **Shortcuts Viewer** (`Super + /`).
-- **Game Overlay & Gamemode (`Super + G`):** Quick stats/audio overlay plus one-click Gamemode that strips blur, shadows, rounding, and shell animations while gaming.
-- **First-boot Welcome Wizard:** Guided initial setup to install browsers, pick your file manager/terminal, and tune basic Hyprland visuals.
-- **Multi-terminal ready:** Pre-styled configs & Matugen color templates for **Kitty** (default), **Ghostty** (transparent GTK4 CSS included), **Alacritty**, **Foot**, and **WezTerm**, synced with Settings font and opacity sliders.
-- **10 Languages & Multi-monitor ready:** Built-in localization across 10 languages and native multi-screen support.
+- **Dynamic colors based on your wallpaper:** Whenever you change your wallpaper, **Matugen** generates a matching palette on the fly and syncs it across Quickshell, Hyprland, **GTK 3 / GTK 4** (`CripertoGTK`), **Qt 5 / Qt 6** (`Kvantum` + `qt5ct`/`qt6ct`), and terminals.
+- **Built-in Settings Control Center (`Super + I`):** Adjust almost everything right from the UI without touching code: borders, opacity, Hyprland blur shaders/variants, animations, displays/workspaces, language & keyboard layout, system fonts, icon/cursor themes, shortcuts, PipeWire audio, Wi-Fi, Bluetooth, power, and more.
+- **Customizable Quickshell Lockscreen with depth effect (`Super + L`):** Visual widget & clock editor with optional automatic background cutout (*subject cutout* via `rembg`) to layer clocks and elements behind the wallpaper subject.
+- **Fast workflow & launchers:**
+  - Minimalist top bar and floating **Dock** with smooth icon zoom and window previews.
+  - **Workspace preview** (`Super + Tab`) and live **Alt + Tab** window thumbnails.
+  - **Side Panel** (`Super + Q`) with customizable quick toggles, calendar, weather, and notifications.
+  - **App Launcher** (`Alt + Space`), **Clipboard history** (`Super + V`), **Emoji picker** (`Super + .`), quick command runner, and a customizable Rofi-style launcher variant.
+- **Game Overlay & Gamemode (`Super + G`):** Quick stats, audio, and power overlay; toggling Gamemode automatically disables blur, shadows, rounding, and animations to maximize FPS.
+- **First-boot Welcome Wizard:** Guided initial setup to install browsers, pick a file manager and preferred terminal, and tweak baseline appearance.
+- **Multi-terminal support:** Pre-styled configs & Matugen color templates for **Kitty** (default), **Ghostty**, **Alacritty**, **Foot**, and **WezTerm**, synced with system fonts and transparency from Settings.
+- **Multi-language & Multi-monitor:** Translated into **10 languages** (including *Argentine Spanish*) and built for single or multi-monitor setups.
 
 ### Key shortcuts
 
@@ -143,7 +145,7 @@ Useful installer flags:
 ### Core stack
 
 - **Compositor:** Hyprland (modular Lua configuration)
-- **Shell:** Quickshell (Qt6 / QML + Wayland + native Rust helper)
+- **Shell:** Quickshell (Qt6 / QML + Wayland + custom Rust utilities)
 - **Dynamic theming:** Matugen + Kvantum + `CripertoGTK`
 - **Default fonts:** Google Sans & Google Sans Code
 - **License:** GNU GPL v3.0 ([`LICENSE`](LICENSE)) · Third-party credits in [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) & [`WALLPAPER_CREDITS.txt`](WALLPAPER_CREDITS.txt).
