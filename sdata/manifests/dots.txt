@@ -1,4 +1,4 @@
-# Rutas genéricas sincronizadas por snapshot.sh desde ~ hacia OS/home/
+# Rutas genéricas sincronizadas por snapshot.sh desde ~ hacia OS/dots/
 # EXCLUIDOS intencionalmente:
 #   - .config/quickshell      (repo independiente: Criperto/Quickshell-config)
 #   - .config/hypr            (repo independiente: Criperto/Hyprland-config)

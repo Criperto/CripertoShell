@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# CripertoOS step 04 — Dotfiles genéricos y symlinks iniciales (sourced by setup.sh)
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+    echo "Este módulo debe cargarse desde setup.sh." >&2
+    exit 1
+fi
+
+phase_dotfiles() {
+    log_step "Fase 3: Dotfiles genéricos en $HOME"
+    if [[ ! -d "$HOME_SRC" ]]; then
+        log_fail "No se encontró $HOME_SRC"
+        return 1
+    fi
+
+    mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$HOME/.local/bin"
+
+    # Registrar estado previo único en baseline/ + manifest.tsv para --uninstall reversible
+    (
+        shopt -s dotglob nullglob
+        for item in "$HOME_SRC/.config/"*; do
+            local base
+            base="$(basename "$item")"
+            [[ "$base" == "quickshell" || "$base" == "hypr" ]] && continue
+            _snapshot_path ".config/$base" "$XDG_CONFIG_HOME/$base"
+        done
+        if [[ -d "$HOME_SRC/.local/bin" ]]; then
+            for item in "$HOME_SRC/.local/bin/"*; do
+                local bname
+                bname="$(basename "$item")"
+                _snapshot_path ".local/bin/$bname" "$HOME/.local/bin/$bname"
+            done
+        fi
+    )
+    _snapshot_path ".config/cripertoshell" "$XDG_CONFIG_HOME/cripertoshell"
+    _snapshot_path ".gtkrc-2.0" "$HOME/.gtkrc-2.0"
+    _snapshot_path ".local/share/themes/CripertoGTK" "$XDG_DATA_HOME/themes/CripertoGTK"
+    _snapshot_path ".local/share/themes/CripertoBridge" "$XDG_DATA_HOME/themes/CripertoBridge"
+    for cli in qs-helper qs-reload qs-slurp; do
+        _snapshot_path ".local/bin/$cli" "$HOME/.local/bin/$cli"
+    done
+
+    # Respaldar dotfiles críticos si ya existen y no son symlinks del instalador
+    local backup_dir="$HOME/.config-backup-$(date +%Y%m%d_%H%M%S)"
+    local backed_up=0
+    for rel in .config/fastfetch .config/kitty .config/Kvantum .config/qt5ct .config/qt6ct .config/gtk-3.0 .config/gtk-4.0 .config/matugen .config/wal; do
+        if [[ -e "$HOME/$rel" ]]; then
+            if [[ "$backed_up" -eq 0 ]]; then
+                mkdir -p "$backup_dir"
+                backed_up=1
+            fi
+            mkdir -p "$(dirname "$backup_dir/$rel")"
+            cp -a "$HOME/$rel" "$backup_dir/$rel"
+        fi
+    done
+    [[ "$backed_up" -eq 1 ]] && log_info "Respaldo previo guardado en $backup_dir"
+
+    # Copiar árbol genérico OS/dots -> $HOME (omitir quickshell y hypr porque los gestiona phase_repos)
+    (
+        shopt -s dotglob nullglob
+        for item in "$HOME_SRC/.config/"*; do
+            local base
+            base="$(basename "$item")"
+            [[ "$base" == "quickshell" || "$base" == "hypr" ]] && continue
+            cp -a "$item" "$XDG_CONFIG_HOME/"
+        done
+    )
+    if [[ -d "$HOME_SRC/.local/share" ]]; then
+        cp -a "$HOME_SRC/.local/share/." "$XDG_DATA_HOME/"
+    fi
+    if [[ -d "$HOME_SRC/.local/bin" ]]; then
+        cp -a "$HOME_SRC/.local/bin/." "$HOME/.local/bin/"
+    fi
+
+    # Limpiar legado de instalaciones anteriores: assets symlinks en gtk-3.0, gtk.css de user override en gtk-3.0, assets/assets recursivo en gtk-4.0
+    if [[ -d "$XDG_CONFIG_HOME/gtk-3.0/assets" ]]; then
+        find "$XDG_CONFIG_HOME/gtk-3.0/assets" -type l -delete 2>/dev/null || true
+        rmdir "$XDG_CONFIG_HOME/gtk-3.0/assets" 2>/dev/null || true
+    fi
+    rm -f "$XDG_CONFIG_HOME/gtk-3.0/gtk.css"
+    rm -f "$XDG_CONFIG_HOME/gtk-4.0/assets/assets"
+
+    # Asegurar archivos reales (no symlinks) para matugen/templates
+    for f in "$XDG_CONFIG_HOME/matugen/templates/pywal.kvconfig" "$XDG_CONFIG_HOME/matugen/templates/pywal.svg" "$XDG_CONFIG_HOME/matugen/templates/gtk-wal-colors.css"; do
+        if [[ -L "$f" ]]; then
+            local src_name
+            src_name="$(basename "$f")"
+            rm -f "$f"
+            if [[ -f "$HOME_SRC/.config/matugen/templates/$src_name" ]]; then
+                cp -f "$HOME_SRC/.config/matugen/templates/$src_name" "$f"
+            fi
+        fi
+    done
+
+    # Sustitución quirúrgica de placeholder __HOME__ (cero sed global sobre ~/.config)
+    for target in \
+        "$XDG_CONFIG_HOME/qt5ct/qt5ct.conf" \
+        "$XDG_CONFIG_HOME/qt6ct/qt6ct.conf"
+    do
+        if [[ -f "$target" ]]; then
+            sed -i "s|__HOME__|$HOME|g" "$target"
+        fi
+    done
+
+    # Construir o verificar binario precompilado qs-helper
+    local qs_dir="$XDG_CONFIG_HOME/quickshell/CripertoShell"
+    if [[ -x "$qs_dir/tools/qs-helper/target/release/qs-helper" || -x "$qs_dir/bin/qs-helper" ]]; then
+        log_ok "Binario precompilado qs-helper disponible"
+    elif [[ -x "$qs_dir/scripts/setup/build-helper.sh" ]]; then
+        if command -v cargo >/dev/null 2>&1; then
+            log_info "Compilando qs-helper (build-helper.sh)..."
+            "$qs_dir/scripts/setup/build-helper.sh" >/dev/null || log_warn "Falló build-helper.sh"
+        else
+            log_warn "'cargo' no encontrado; omitiendo compilación de qs-helper"
+        fi
+    fi
+
+    # Sembrar preset editable localizado de lockscreen si aún no hay presets de usuario
+    if [[ -f "$qs_dir/scripts/settings/seed-lockscreen-presets.sh" ]]; then
+        chmod +x "$qs_dir/scripts/settings/seed-lockscreen-presets.sh" 2>/dev/null || true
+        "$qs_dir/scripts/settings/seed-lockscreen-presets.sh" "$qs_dir" "$XDG_CONFIG_HOME/cripertoshell" >/dev/null 2>&1 || true
+    fi
+
+    _fix_symlinks
+    log_ok "Dotfiles genéricos y symlinks dinámicos aplicados"
+}
+

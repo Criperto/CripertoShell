@@ -4,7 +4,7 @@
 
 **Un entorno de escritorio completo sobre Hyprland y Quickshell para Arch Linux — colores dinámicos, efectos en tiempo real y todo configurable.**
 
-[🇦🇷 Español (Argentina)](#español-argentina) · [🇺🇸 English](#english) · [Guía técnica (`SETUP.md`)](SETUP.md)
+[🇦🇷 Español (Argentina)](#español-argentina) · [🇺🇸 English](#english) · [Guía técnica (`docs/SETUP.md`)](docs/SETUP.md)
 
 </div>
 
@@ -70,7 +70,7 @@ Opciones prácticas para arrancar:
 - **`./setup.sh --test`**: probá la TUI completa en modo simulación sin tocar nada de tu sistema.
 - **`./setup.sh --check-only`**: revisá qué dependencias, fuentes o configuraciones tenés o faltan.
 - **`./setup.sh --uninstall`**: revierte la instalación restaurando tus configuraciones anteriores.
-- **`./setup.sh --help`**: mirá todas las flags disponibles (ver también [`SETUP.md`](SETUP.md)).
+- **`./setup.sh --help`**: mirá todas las flags disponibles (ver también [`docs/SETUP.md`](docs/SETUP.md)).
 
 ### Stack principal
 
@@ -78,7 +78,7 @@ Opciones prácticas para arrancar:
 - **Shell:** Quickshell (Qt6 / QML + Wayland + utilidades propias en Rust)
 - **Temas dinámicos:** Matugen + Kvantum + `CripertoGTK`
 - **Tipografía por defecto:** Google Sans & Google Sans Code
-- **Licencia:** GNU GPL v3.0 ([`LICENSE`](LICENSE)) · Avisos de terceros en [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) y [`WALLPAPER_CREDITS.txt`](WALLPAPER_CREDITS.txt).
+- **Licencia:** GNU GPL v3.0 ([`LICENSE`](LICENSE)) · Avisos de terceros en [`docs/THIRD_PARTY_LICENSES.md`](docs/THIRD_PARTY_LICENSES.md) y [`docs/WALLPAPER_CREDITS.txt`](docs/WALLPAPER_CREDITS.txt).
 
 ---
 
@@ -140,7 +140,7 @@ Useful installer flags:
 - **`./setup.sh --test`**: preview the full TUI in dry-run mode without modifying your system.
 - **`./setup.sh --check-only`**: audit packages, configs, palette cache, and symlinks read-only.
 - **`./setup.sh --uninstall`**: revert changes cleanly from your pre-install backup.
-- **`./setup.sh --help`**: display all available options (also see [`SETUP.md`](SETUP.md)).
+- **`./setup.sh --help`**: display all available options (also see [`docs/SETUP.md`](docs/SETUP.md)).
 
 ### Core stack
 
@@ -148,4 +148,4 @@ Useful installer flags:
 - **Shell:** Quickshell (Qt6 / QML + Wayland + custom Rust utilities)
 - **Dynamic theming:** Matugen + Kvantum + `CripertoGTK`
 - **Default fonts:** Google Sans & Google Sans Code
-- **License:** GNU GPL v3.0 ([`LICENSE`](LICENSE)) · Third-party credits in [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) & [`WALLPAPER_CREDITS.txt`](WALLPAPER_CREDITS.txt).
+- **License:** GNU GPL v3.0 ([`LICENSE`](LICENSE)) · Third-party credits in [`docs/THIRD_PARTY_LICENSES.md`](docs/THIRD_PARTY_LICENSES.md) & [`docs/WALLPAPER_CREDITS.txt`](docs/WALLPAPER_CREDITS.txt).

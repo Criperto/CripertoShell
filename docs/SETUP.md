@@ -10,20 +10,27 @@ El objetivo: **clonar un solo repo e instalar el entorno completo**, manteniendo
 
 ```
 Proyectos/OS/                              ← este repo (CripertoOS — entrada pública)
-├── SETUP.md                               ← esta guía
-├── THIRD_PARTY_LICENSES.md                ← licencias de terceros (fuentes, temas, iconos)
-├── WALLPAPER_CREDITS.txt                  ← créditos del wallpaper por defecto
-├── default-wallpaper.jpg                  ← wallpaper de fallback/semilla inicial
-├── paquetes.txt                           ← lista de dependencias pacman + AUR (paru)
-├── paths.txt                              ← rutas genéricas gestionadas en $HOME
-├── raiz-paths.txt                         ← rutas opcionales de sistema en /
-├── setup.sh                               ← instalador principal (bash puro)
-├── home/                                  ← dotfiles genéricos (.config/* sanitizados)
-└── raiz/                                  ← archivos opcionales de sistema (/)
+├── README.md                              ← presentación del proyecto
+├── LICENSE                                ← licencia GPL v3.0
+├── setup.sh                               ← instalador principal (entrypoint bash)
+├── assets/
+│   └── default-wallpaper.jpg              ← wallpaper de fallback/semilla inicial
+├── docs/
+│   ├── SETUP.md                           ← esta guía
+│   ├── THIRD_PARTY_LICENSES.md            ← licencias de terceros (fuentes, temas, iconos)
+│   └── WALLPAPER_CREDITS.txt              ← créditos del wallpaper por defecto
+├── dots/                                  ← dotfiles genéricos (.config/* sanitizados)
+└── sdata/
+    ├── manifests/
+    │   ├── packages.txt                   ← lista de dependencias pacman + AUR (paru)
+    │   └── dots.txt                       ← rutas genéricas gestionadas en $HOME
+    ├── lib/                               ← helpers base (core, distro, priv)
+    ├── steps/                             ← fases modulares (01..08, uninstall, verify)
+    └── tui/                               ← interfaz TUI ("Cine-Bloques", ES/EN)
 
 Repositorios clonados por setup.sh:
 ├── ~/.config/quickshell/                  ← Criperto/Quickshell-config (CripertoShell)
-└── ~/.config/hypr/                        ← Criperto/Hyprland-config
+└── ~/.config/hypr/                        ← Criperto/Hyprland-config (defaults/, conf/, local/, scripts/)
 ```
 
 > Las preferencias personales de usuario en tiempo de ejecución viven desacopladas en `~/.config/cripertoshell/`.
@@ -32,10 +39,10 @@ Repositorios clonados por setup.sh:
 
 ## 2. Cómo funciona la cadena de colores
 
-### 2.1 Punto de entrada: `CripertoShell/scripts/wallpaper.sh`
+### 2.1 Punto de entrada: `CripertoShell/scripts/runtime/wallpaper.sh`
 
 ```
-wallpaper.sh <ruta_archivo>
+CripertoShell/scripts/runtime/wallpaper.sh <ruta_archivo>
    ├── Si es gif → ffmpeg extrae frame de análisis
    ├── qs-helper theme image <imagen>
    │      ├── matugen image --dry-run -j hex → mapeo de 16 colores a ~/.cache/wal/colors.json
@@ -54,7 +61,7 @@ Este setup minimiza los symlinks al mínimo estrictamente necesario para sincron
 | `~/.config/Kvantum/pywal/pywal.svg` | `~/.cache/wal/pywal.svg` | Tema SVG dinámico de Kvantum |
 | `~/.config/matugen/postrun/gtk-pywal.sh` | `~/.config/quickshell/CripertoShell/scripts/theme/gtk/gtk-pywal.sh` | Actualizaciones directas desde `Quickshell-config` |
 | `~/.config/matugen/postrun/qt6ct-helium-pywal.sh` | `~/.config/quickshell/CripertoShell/scripts/theme/qt/qt6ct-helium-pywal.sh` | Sincroniza `style-colors.conf` para apps Fusion |
-| `~/.local/bin/{qs-helper,qs-reload,qs-slurp}` | `~/.config/quickshell/CripertoShell/...` | Comandos en `$PATH` |
+| `~/.local/bin/{qs-helper,qs-reload,qs-slurp}` | `~/.config/quickshell/CripertoShell/scripts/cli/...` (y `bin/qs-helper`) | Comandos en `$PATH` |
 | `~/.config/quickshell/CripertoShell/bin/qs-helper` | `../tools/qs-helper/target/release/qs-helper` | Binario Rust compilado |
 
 Los templates de `matugen/templates/*`, `gtk-4.0/{assets,gtk-dark.css}` y `~/.local/share/themes/{CripertoGTK,CripertoBridge}` se despliegan como **archivos reales**.
@@ -69,19 +76,19 @@ chmod +x setup.sh
 ./setup.sh
 ```
 
-`setup.sh` clona automáticamente `Quickshell-config` y `Hyprland-config` (`main`) desde GitHub (si alguno aún es privado u offline, usa como fallback temporal las copias locales incluidas en `OS/home/.config/`), aplica la fuente por defecto **Google Sans 12** / **Google Sans Code 12** en GTK, Qt y Kitty, compila `qs-helper` y configura los symlinks dinámicos mínimos.
+`setup.sh` clona automáticamente `Quickshell-config` y `Hyprland-config` (`main`) desde GitHub (si alguno aún es privado u offline, usa como fallback temporal las copias locales incluidas en `OS/dots/.config/`), aplica la fuente por defecto **Google Sans 12** / **Google Sans Code 12** en GTK, Qt y Kitty, compila `qs-helper` y configura los symlinks dinámicos mínimos.
 
 Opciones útiles:
 
 - `./setup.sh --yes`: acepta confirmaciones automáticamente.
-- `./setup.sh --skip-pkgs`: omite instalación vía `paru` (útil si ya instalaste `paquetes.txt`).
+- `./setup.sh --skip-pkgs`: omite instalación vía `paru` (útil si ya instalaste `sdata/manifests/packages.txt`).
 - `./setup.sh --skip-clone`: usa los repositorios ya presentes en `~/.config/quickshell` y `~/.config/hypr`.
 - `./setup.sh --check-only`: audita binarios, repos, caché de paleta y symlinks rotos sin modificar nada.
 
 Para ejecutar CripertoShell de forma independiente tras clonar solo `Quickshell-config`:
 
 ```bash
-~/.config/quickshell/CripertoShell/scripts/bootstrap-shell.sh
+~/.config/quickshell/CripertoShell/scripts/setup/bootstrap-shell.sh
 quickshell -c CripertoShell -d
 ```
 
@@ -93,5 +100,5 @@ quickshell -c CripertoShell -d
 |---|---|
 | Apps Qt no cambian de color | Verificar `kvantummanager --set pywal` y variables `QT_STYLE_OVERRIDE=kvantum` / `QT_QPA_PLATFORMTHEME=qt6ct` |
 | `qs-helper theme` / `matugen` falla | Verificar que `matugen` esté instalado y exista `~/.config/matugen/config.toml` |
-| `qs-helper` no responde | Verificar que `rust` (`cargo`) esté instalado y ejecutar `CripertoShell/scripts/build-helper.sh` |
+| `qs-helper` no responde | Verificar que `rust` (`cargo`) esté instalado y ejecutar `CripertoShell/scripts/setup/build-helper.sh` |
 | Diagnóstico completo del entorno | Ejecutar `./setup.sh --check-only` |

@@ -1,8 +1,0 @@
-# Rutas relativas a / que snapshot.sh sincroniza a raiz/<path>
-# y setup.sh restaura (con sudo) a /<path>.
-#
-# Una ruta por línea. Comentarios con '#'. Líneas vacías ignoradas.
-#
-# Ejemplo:
-# etc/sudoers.d/01-askpass
-# usr/local/bin/some-system-tool
