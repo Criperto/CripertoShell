@@ -742,7 +742,7 @@ _generate_initial_rembg_mask() {
     [[ -s "$wp_cache/type" ]]    || printf 'image\n' > "$wp_cache/type"
 
     local rembg_model="" rembg_choke="1.5"
-    local active_preset="$qs_dir/presets/lockscreens/active.json"
+    local active_preset="$XDG_CONFIG_HOME/cripertoshell/presets/lockscreens/active.json"
     [[ -f "$active_preset" ]] || active_preset="$qs_dir/modules/lockscreen/presets/default.json"
 
     if [[ "${chosen_wp,,}" =~ (anime|konachan|yande\.re|danbooru|pixiv|manga|draw|illustration) ]]; then

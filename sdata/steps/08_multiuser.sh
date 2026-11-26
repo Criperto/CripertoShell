@@ -169,11 +169,20 @@ if [[ -x "$SYS_LOCAL_BIN/qs-helper" ]]; then
     [[ -x "$qs_dir/bin/qs-helper" ]] || ln -sfn "$SYS_LOCAL_BIN/qs-helper" "$qs_dir/bin/qs-helper"
     [[ -x "$HOME/.local/bin/qs-helper" ]] || ln -sfn "$SYS_LOCAL_BIN/qs-helper" "$HOME/.local/bin/qs-helper"
 fi
-for cli in qs-reload qs-slurp; do
-    if [[ ! -x "$HOME/.local/bin/$cli" && -x "$SYS_LOCAL_BIN/$cli" ]]; then
-        ln -sfn "$SYS_LOCAL_BIN/$cli" "$HOME/.local/bin/$cli"
+for sys_cli in "$SYS_LOCAL_BIN"/qs-*; do
+    [[ -f "$sys_cli" && -x "$sys_cli" ]] || continue
+    cli="$(basename "$sys_cli")"
+    [[ "$cli" == "qs-helper" ]] && continue
+    if [[ ! -x "$HOME/.local/bin/$cli" ]]; then
+        ln -sfn "$sys_cli" "$HOME/.local/bin/$cli"
     fi
 done
+
+if [[ -x "$qs_dir/scripts/settings/seed-lockscreen-presets.sh" ]]; then
+    if [[ -z "$(ls -A "$XDG_CONFIG_HOME/cripertoshell/presets/lockscreens" 2>/dev/null || true)" ]]; then
+        "$qs_dir/scripts/settings/seed-lockscreen-presets.sh" "$qs_dir" "$XDG_CONFIG_HOME/cripertoshell" >/dev/null 2>&1 || true
+    fi
+fi
 
 _rel_link() {
     local target="$1"
@@ -266,6 +275,8 @@ EOF
 _install_system_layer() {
     local qs_dir="$XDG_CONFIG_HOME/quickshell/CripertoShell"
     local helper_src="$qs_dir/tools/qs-helper/target/release/qs-helper"
+    [[ -x "$helper_src" ]] || helper_src="$(realpath -m "$qs_dir/bin/qs-helper" 2>/dev/null || true)"
+    [[ -x "$helper_src" ]] || helper_src="$XDG_CACHE_HOME/cripertoshell/cargo-target/release/qs-helper"
     [[ -x "$helper_src" ]] || helper_src="$HOME/.local/bin/qs-helper"
 
     _sys_exec "$SYS_LOCAL_BIN" install -d -m 755 "$SYS_LOCAL_BIN"
@@ -278,13 +289,15 @@ _install_system_layer() {
         log_warn "No se encontró binario compilado qs-helper para instalar en $SYS_LOCAL_BIN"
     fi
 
-    for script_name in qs-reload qs-slurp; do
-        local src_cli="$qs_dir/scripts/cli/$script_name"
-        if [[ -f "$src_cli" ]]; then
+    if [[ -d "$qs_dir/scripts/cli" ]]; then
+        local src_cli script_name
+        for src_cli in "$qs_dir/scripts/cli/"*; do
+            [[ -f "$src_cli" && -x "$src_cli" ]] || continue
+            script_name="$(basename "$src_cli")"
             _sys_exec "$SYS_LOCAL_BIN" install -Dm755 "$src_cli" "$SYS_LOCAL_BIN/$script_name"
             log_ok "Instalado $SYS_LOCAL_BIN/$script_name"
-        fi
-    done
+        done
+    fi
 
     _install_criperto_user_init_script
 
@@ -343,19 +356,19 @@ _stage_skel_tree() {
         fi
     done
 
-    # 2) Copiar CripertoShell sin .git, target de Rust ni presets privados de usuario
+    # 2) Copiar CripertoShell sin .git ni target de Rust
     if [[ -d "$qs_src" ]]; then
         mkdir -p "$skel_cfg/quickshell/CripertoShell"
         tar -C "$qs_src" \
             --exclude='.git' \
             --exclude='./tools/qs-helper/target' \
             --exclude='./bin/qs-helper' \
-            --exclude='./presets/lockscreens/*' \
             --exclude='__pycache__' \
             --exclude='*.pyc' \
             -cf - . | tar -C "$skel_cfg/quickshell/CripertoShell" --no-same-owner -xf -
         find "$skel_cfg/quickshell/CripertoShell/scripts" -type f \( -name '*.sh' -o -path '*/cli/*' \) -exec chmod +x {} + 2>/dev/null || true
         if [[ -x "$skel_cfg/quickshell/CripertoShell/scripts/settings/seed-lockscreen-presets.sh" ]]; then
+            mkdir -p "$skel_cfg/cripertoshell/presets/lockscreens"
             "$skel_cfg/quickshell/CripertoShell/scripts/settings/seed-lockscreen-presets.sh" \
                 "$skel_cfg/quickshell/CripertoShell" "$skel_cfg/cripertoshell" >/dev/null 2>&1 || true
         fi
@@ -396,8 +409,14 @@ _stage_skel_tree() {
     mkdir -p "$skel_qs/bin"
     ln -sfn "$SYS_LOCAL_BIN/qs-helper" "$skel_qs/bin/qs-helper"
     ln -sfn "$SYS_LOCAL_BIN/qs-helper" "$skel_bin/qs-helper"
-    ln -sfn "$SYS_LOCAL_BIN/qs-reload" "$skel_bin/qs-reload"
-    ln -sfn "$SYS_LOCAL_BIN/qs-slurp"  "$skel_bin/qs-slurp"
+    if [[ -d "$skel_qs/scripts/cli" ]]; then
+        local cli_f cli_name
+        for cli_f in "$skel_qs/scripts/cli/"*; do
+            [[ -f "$cli_f" && -x "$cli_f" ]] || continue
+            cli_name="$(basename "$cli_f")"
+            ln -sfn "$SYS_LOCAL_BIN/$cli_name" "$skel_bin/$cli_name"
+        done
+    fi
 
     ln -sfn "../../../.cache/wal/pywal.kvconfig" "$skel_cfg/Kvantum/pywal/pywal.kvconfig"
     ln -sfn "../../../.cache/wal/pywal.svg"      "$skel_cfg/Kvantum/pywal/pywal.svg"

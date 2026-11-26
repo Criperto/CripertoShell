@@ -35,6 +35,21 @@ _extract_cripertoshell_only() {
     tar -C "$src_shell" --exclude='.git' -cf - . | tar -C "$stage_qs/CripertoShell" --no-same-owner -xf -
 
     mkdir -p "$qs_root"
+    # Migrar datos editables heredados (presets/lockscreens, game_overlay/side.conf) antes de reemplazar CripertoShell
+    if [[ -d "$qs_root/CripertoShell/presets/lockscreens" || -f "$qs_root/CripertoShell/modules/game_overlay/side.conf" ]]; then
+        local mig_script=""
+        if [[ -f "$stage_qs/CripertoShell/scripts/migrations/001_migrate_userdata.sh" ]]; then
+            mig_script="$stage_qs/CripertoShell/scripts/migrations/001_migrate_userdata.sh"
+        elif [[ -f "$qs_root/CripertoShell/scripts/migrations/001_migrate_userdata.sh" ]]; then
+            mig_script="$qs_root/CripertoShell/scripts/migrations/001_migrate_userdata.sh"
+        fi
+        if [[ -n "$mig_script" ]]; then
+            _snapshot_path ".config/cripertoshell" "$XDG_CONFIG_HOME/cripertoshell"
+            chmod +x "$mig_script" 2>/dev/null || true
+            "$mig_script" "$qs_root/CripertoShell" "$XDG_CONFIG_HOME/cripertoshell" >/dev/null 2>&1 || true
+        fi
+    fi
+
     # Limpiar cualquier archivo raíz ajeno a CripertoShell (AGENTS.md, test/, LICENSE, Designs/, .git, etc.)
     (
         shopt -s dotglob nullglob
@@ -48,6 +63,12 @@ _extract_cripertoshell_only() {
     rm -rf "$qs_root/CripertoShell"
     mv "$stage_qs/CripertoShell" "$qs_root/CripertoShell"
     rm -rf "$stage_qs"
+
+    if [[ -f "$qs_root/CripertoShell/scripts/setup/post-update.sh" ]]; then
+        _snapshot_path ".config/cripertoshell" "$XDG_CONFIG_HOME/cripertoshell"
+        chmod +x "$qs_root/CripertoShell/scripts/setup/post-update.sh" 2>/dev/null || true
+        "$qs_root/CripertoShell/scripts/setup/post-update.sh" "$qs_root/CripertoShell" "$XDG_CONFIG_HOME/cripertoshell" >/dev/null 2>&1 || true
+    fi
     return 0
 }
 

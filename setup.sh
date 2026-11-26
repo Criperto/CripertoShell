@@ -181,6 +181,11 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
 fi
 
 main() {
+    if [[ "$UNINSTALL" -eq 0 && "$CHECK_ONLY" -eq 0 && "$TEST_MODE" -eq 0 ]]; then
+        mkdir -p "$CRIPERTO_STATE_DIR"
+        printf '%s\n' "$SCRIPT_DIR" > "$CRIPERTO_STATE_DIR/installer-dir"
+    fi
+
     if _tui_can_run; then
         if [[ "$UNINSTALL" -eq 1 ]]; then
             _tui_entry "uninstall"

@@ -35,7 +35,7 @@ phase_dotfiles() {
     _snapshot_path ".gtkrc-2.0" "$HOME/.gtkrc-2.0"
     _snapshot_path ".local/share/themes/CripertoGTK" "$XDG_DATA_HOME/themes/CripertoGTK"
     _snapshot_path ".local/share/themes/CripertoBridge" "$XDG_DATA_HOME/themes/CripertoBridge"
-    for cli in qs-helper qs-reload qs-slurp; do
+    for cli in qs-helper qs-reload qs-slurp qs-wlogout qs-custom-launcher qs-lock qs-shortcuts qs-menu qs-files qs-asksudo; do
         _snapshot_path ".local/bin/$cli" "$HOME/.local/bin/$cli"
     done
 
@@ -103,7 +103,8 @@ phase_dotfiles() {
 
     # Construir o verificar binario precompilado qs-helper
     local qs_dir="$XDG_CONFIG_HOME/quickshell/CripertoShell"
-    if [[ -x "$qs_dir/tools/qs-helper/target/release/qs-helper" || -x "$qs_dir/bin/qs-helper" ]]; then
+    local cargo_target_bin="$XDG_CACHE_HOME/cripertoshell/cargo-target/release/qs-helper"
+    if [[ -x "$qs_dir/bin/qs-helper" || -x "$qs_dir/tools/qs-helper/target/release/qs-helper" || -x "$cargo_target_bin" ]]; then
         log_ok "Binario precompilado qs-helper disponible"
     elif [[ -x "$qs_dir/scripts/setup/build-helper.sh" ]]; then
         if command -v cargo >/dev/null 2>&1; then

@@ -159,6 +159,13 @@ _uninstall_user_tree() {
         "$target_home/.local/bin/qs-helper" \
         "$target_home/.local/bin/qs-reload" \
         "$target_home/.local/bin/qs-slurp" \
+        "$target_home/.local/bin/qs-wlogout" \
+        "$target_home/.local/bin/qs-custom-launcher" \
+        "$target_home/.local/bin/qs-lock" \
+        "$target_home/.local/bin/qs-shortcuts" \
+        "$target_home/.local/bin/qs-menu" \
+        "$target_home/.local/bin/qs-files" \
+        "$target_home/.local/bin/qs-asksudo" \
         "$cache_dir/rembg_models" \
         "$cache_dir/qs-wallpaper" \
         "$cache_dir/wal" \
@@ -278,7 +285,7 @@ _uninstall_skel() {
             changed=1
         fi
     done
-    for cli in qs-helper qs-reload qs-slurp; do
+    for cli in qs-helper qs-reload qs-slurp qs-wlogout qs-custom-launcher qs-lock qs-shortcuts qs-menu qs-files qs-asksudo; do
         if _sys_exec "$SKEL_DIR" test -e "$SKEL_DIR/.local/bin/$cli" || _sys_exec "$SKEL_DIR" test -L "$SKEL_DIR/.local/bin/$cli"; then
             _sys_exec "$SKEL_DIR" rm -f "$SKEL_DIR/.local/bin/$cli"
             changed=1
@@ -321,7 +328,7 @@ _uninstall_system_layer() {
 
     # 3) Remover binarios compartidos, wallpaper global, hook de pacman y backends matugen
     local f
-    for f in qs-helper qs-reload qs-slurp criperto-user-init; do
+    for f in qs-helper qs-reload qs-slurp qs-wlogout qs-custom-launcher qs-lock qs-shortcuts qs-menu qs-files qs-asksudo criperto-user-init; do
         if _sys_exec "$SYS_LOCAL_BIN" test -e "$SYS_LOCAL_BIN/$f" || _sys_exec "$SYS_LOCAL_BIN" test -L "$SYS_LOCAL_BIN/$f"; then
             _sys_exec "$SYS_LOCAL_BIN" rm -f "$SYS_LOCAL_BIN/$f"
             log_ok "Removido $SYS_LOCAL_BIN/$f"

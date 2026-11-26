@@ -89,20 +89,34 @@ _fix_symlinks() {
             _link_rel "$qs_dir/scripts/theme/qt/criperto-overrides.qss" "$XDG_CONFIG_HOME/qt5ct/qss/criperto-overrides.qss"
             _link_rel "$qs_dir/scripts/theme/qt/criperto-overrides.qss" "$XDG_CONFIG_HOME/qt6ct/qss/criperto-overrides.qss"
         fi
-        if [[ -f "$qs_dir/scripts/cli/qs-reload" ]]; then
-            ln -sfn "$qs_dir/scripts/cli/qs-reload" "$local_bin/qs-reload"
+        if [[ -d "$qs_dir/scripts/cli" ]]; then
+            local cli_src
+            for cli_src in "$qs_dir/scripts/cli/"*; do
+                [[ -f "$cli_src" ]] || continue
+                chmod +x "$cli_src" 2>/dev/null || true
+                ln -sfn "$cli_src" "$local_bin/$(basename "$cli_src")"
+            done
         fi
-        if [[ -f "$qs_dir/scripts/cli/qs-slurp" ]]; then
-            ln -sfn "$qs_dir/scripts/cli/qs-slurp" "$local_bin/qs-slurp"
+        local helper_target=""
+        if [[ -x "$qs_dir/bin/qs-helper" ]]; then
+            helper_target="$(realpath -m "$qs_dir/bin/qs-helper")"
+            [[ -x "$helper_target" ]] || helper_target=""
         fi
-        if [[ -x "$qs_dir/tools/qs-helper/target/release/qs-helper" ]]; then
+        if [[ -z "$helper_target" && -x "$qs_dir/tools/qs-helper/target/release/qs-helper" ]]; then
+            helper_target="$qs_dir/tools/qs-helper/target/release/qs-helper"
+        fi
+        if [[ -z "$helper_target" && -x "$XDG_CACHE_HOME/cripertoshell/cargo-target/release/qs-helper" ]]; then
+            helper_target="$XDG_CACHE_HOME/cripertoshell/cargo-target/release/qs-helper"
+        fi
+        if [[ -z "$helper_target" && -x "$SYS_LOCAL_BIN/qs-helper" ]]; then
+            helper_target="$SYS_LOCAL_BIN/qs-helper"
+        fi
+        if [[ -n "$helper_target" ]]; then
             mkdir -p "$qs_dir/bin"
-            ln -sfn "../tools/qs-helper/target/release/qs-helper" "$qs_dir/bin/qs-helper"
-            ln -sfn "$qs_dir/tools/qs-helper/target/release/qs-helper" "$local_bin/qs-helper"
-        elif [[ -x "$SYS_LOCAL_BIN/qs-helper" ]]; then
-            mkdir -p "$qs_dir/bin"
-            ln -sfn "$SYS_LOCAL_BIN/qs-helper" "$qs_dir/bin/qs-helper"
-            ln -sfn "$SYS_LOCAL_BIN/qs-helper" "$local_bin/qs-helper"
+            if [[ ! -x "$qs_dir/bin/qs-helper" ]]; then
+                ln -sfn "$helper_target" "$qs_dir/bin/qs-helper"
+            fi
+            ln -sfn "$helper_target" "$local_bin/qs-helper"
         fi
         if [[ -d "$hypr_dir/scripts" && -f "$qs_dir/scripts/runtime/wallpaper.sh" && ! -e "$hypr_dir/scripts/wallpaper.sh" ]]; then
             _link_rel "$qs_dir/scripts/runtime/wallpaper.sh" "$hypr_dir/scripts/wallpaper.sh"
