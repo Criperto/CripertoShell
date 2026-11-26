@@ -12,7 +12,7 @@ TUI_OPT_PACMAN_SYU=1
 TUI_OPT_INSTALL_PARU=1
 TUI_OPT_MON_IDX=0
 TUI_OPT_GTK4=0
-TUI_OPT_REMBG=0
+TUI_OPT_REMBG=1
 TUI_OPT_NOTES=1
 TUI_OPT_INHERIT_WP=1
 TUI_OPT_SYSWIDE=1
@@ -46,7 +46,7 @@ _tui_init_wizard_defaults() {
         done
     fi
     TUI_OPT_GTK4="$WITH_GTK4_LIVE_CSS"
-    TUI_OPT_REMBG=$(( SKIP_REMBG == 1 ? 0 : (TUI_DIAG_REMBG == 1 ? 1 : 0) ))
+    TUI_OPT_REMBG=$(( SKIP_REMBG == 1 ? 0 : 1 ))
     TUI_OPT_NOTES=$(( SKIP_NOTES == 1 ? 0 : 1 ))
     TUI_OPT_INHERIT_WP=$(( DEFAULT_WALLPAPER_ONLY == 1 ? 0 : 1 ))
     TUI_OPT_SYSWIDE=$(( NO_SYSTEM_WIDE == 1 ? 0 : 1 ))
@@ -81,6 +81,8 @@ _tui_apply_wizard_choices() {
     fi
     if [[ "$SKIP_REMBG" -eq 0 ]]; then
         TUI_INSTALL_REMBG="$TUI_OPT_REMBG"
+    else
+        TUI_INSTALL_REMBG=0
     fi
     if [[ "$SKIP_NOTES" -eq 0 ]]; then
         TUI_INSTALL_NOTES="$TUI_OPT_NOTES"

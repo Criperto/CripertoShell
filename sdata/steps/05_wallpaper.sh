@@ -833,7 +833,7 @@ _setup_rembg_lockscreen() {
         rembg_choice=1
     elif [[ "${TUI_INSTALL_REMBG:-}" == "0" ]]; then
         rembg_choice=0
-    elif confirm "¿Configurar entorno virtual de rembg para el efecto de profundidad del Lockscreen (descarga rembg + onnxruntime)?"; then
+    elif confirm "¿Configurar entorno virtual de rembg para el efecto de profundidad del Lockscreen (descarga rembg + onnxruntime)?" "Y"; then
         rembg_choice=1
     fi
 
