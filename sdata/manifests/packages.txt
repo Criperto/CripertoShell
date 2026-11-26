@@ -34,6 +34,7 @@
 #
 # ── Red / Bluetooth ──────────────────────────────────────────────────────────
 # networkmanager       → `nmcli` (gestión de conexiones de red)
+# iw                   → diagnóstico y estado de interfaces Wi-Fi
 # bluez                → stack Bluetooth
 # bluez-utils          → `bluetoothctl` (control de dispositivos)
 #
@@ -46,6 +47,9 @@
 # xdg-utils            → `xdg-open`
 # xdg-user-dirs        → `xdg-user-dir`
 # archlinux-xdg-menu   → generación de menús XDG para aplicaciones
+# xdg-desktop-portal   → servicio de portales XDG para Wayland
+# xdg-desktop-portal-hyprland → portal XDG nativo para Hyprland (screen share / picker)
+# xdg-desktop-portal-gtk      → portal XDG GTK (diálogos de archivos y tema)
 # pam                  → autenticación de bloqueo de sesión (Quickshell.Services.Pam)
 # polkit-kde-agent     → agente de autenticación gráfica polkit
 #
@@ -56,6 +60,11 @@
 # inotify-tools        → `inotifywait` (watcher de DND, locks y archivos)
 # power-profiles-daemon → gestión de perfiles de energía (`powerprofilesctl`)
 # upower               → monitor de estado de batería y energía
+# brightnessctl        → control de brillo de pantalla e indicadores OSD
+# qrencode             → generación de códigos QR (Wi-Fi / compartir)
+# psmisc               → `killall` / `fuser` (gestión de procesos)
+# pciutils             → `lspci` (detección de hardware y GPU)
+# curl                 → transferencias HTTP (clima, IP y descargas)
 #
 # ── Multimedia / Terminal / Visores ──────────────────────────────────────────
 # kitty                → terminal por defecto
@@ -99,6 +108,7 @@ paru -S --needed \
     libpulse \
     playerctl \
     networkmanager \
+    iw \
     bluez \
     bluez-utils \
     wl-clipboard \
@@ -109,6 +119,9 @@ paru -S --needed \
     xdg-utils \
     xdg-user-dirs \
     archlinux-xdg-menu \
+    xdg-desktop-portal \
+    xdg-desktop-portal-hyprland \
+    xdg-desktop-portal-gtk \
     pam \
     polkit-kde-agent \
     libnotify \
@@ -117,6 +130,11 @@ paru -S --needed \
     inotify-tools \
     power-profiles-daemon \
     upower \
+    brightnessctl \
+    qrencode \
+    psmisc \
+    pciutils \
+    curl \
     kitty \
     fastfetch \
     bottom \

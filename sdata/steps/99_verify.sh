@@ -14,13 +14,25 @@ phase_verify() {
         log_fail "Distro no basada en Arch (${OS_RELEASE_FILE:-/etc/os-release}): $DISTRO_PRETTY (ID=${DISTRO_ID:-?}${DISTRO_ID_LIKE:+, ID_LIKE=$DISTRO_ID_LIKE}) — se requiere Arch o derivada"
     fi
 
-    for cmd in qs hyprctl matugen magick jq; do
+    for cmd in qs hyprctl matugen magick jq inotifywait pactl nmcli; do
         if command -v "$cmd" >/dev/null 2>&1; then
             log_ok "Binario disponible: $cmd"
         else
             log_warn "Binario faltante: $cmd"
         fi
     done
+
+    if [[ -d /usr/share/xdg-desktop-portal/portals ]]; then
+        log_ok "Directorio de portales XDG presente: /usr/share/xdg-desktop-portal/portals"
+    else
+        log_warn "Falta directorio de portales XDG: /usr/share/xdg-desktop-portal/portals (instalar xdg-desktop-portal)"
+    fi
+
+    if [[ -f /usr/share/xdg-desktop-portal/portals/hyprland.portal || -x /usr/lib/xdg-desktop-portal-hyprland ]]; then
+        log_ok "Portal Hyprland disponible: xdg-desktop-portal-hyprland"
+    else
+        log_warn "Falta xdg-desktop-portal-hyprland (screen share / file picker en Wayland)"
+    fi
 
     if command -v criperto-notes >/dev/null 2>&1; then
         log_ok "Aplicación disponible: criperto-notes"
