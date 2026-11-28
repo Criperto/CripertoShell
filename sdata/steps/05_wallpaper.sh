@@ -741,29 +741,67 @@ _generate_initial_rembg_mask() {
     [[ -s "$wp_cache/current" ]] || printf '%s\n' "$chosen_wp" > "$wp_cache/current"
     [[ -s "$wp_cache/type" ]]    || printf 'image\n' > "$wp_cache/type"
 
+    local mem_total_mib=0 mem_avail_mib=0
+    if [[ -r /proc/meminfo ]]; then
+        mem_total_mib="$(awk '/^MemTotal:/ {print int($2/1024); exit}' /proc/meminfo 2>/dev/null || echo 0)"
+        mem_avail_mib="$(awk '/^MemAvailable:/ {print int($2/1024); exit}' /proc/meminfo 2>/dev/null || echo 0)"
+    fi
+
+    if [[ "$mem_avail_mib" -gt 0 && "$mem_avail_mib" -lt 700 ]]; then
+        log_warn "$(_m "RAM disponible insuficiente (${mem_avail_mib} MiB) para ejecutar rembg inicial; omitido para proteger el sistema (se generará al usar el Lockscreen)." "Insufficient available RAM (${mem_avail_mib} MiB) for initial rembg; skipped safely (will generate on demand).")"
+        return 0
+    fi
+
     local rembg_model="" rembg_choke="1.5"
     local active_preset="$XDG_CONFIG_HOME/cripertoshell/presets/lockscreens/active.json"
     [[ -f "$active_preset" ]] || active_preset="$qs_dir/modules/lockscreen/presets/default.json"
 
-    if [[ "${chosen_wp,,}" =~ (anime|konachan|yande\.re|danbooru|pixiv|manga|draw|illustration) ]]; then
-        rembg_model="isnet-anime"
-    fi
     if [[ -f "$active_preset" ]] && command -v jq >/dev/null 2>&1; then
-        local _pm="" _pc=""
-        _pm="$(jq -r '[.objects[] | select(.type == "wallpaper_mask") | .maskModelName // empty] | last // empty' "$active_preset" 2>/dev/null || true)"
+        local _pc=""
         _pc="$(jq -r '[.objects[] | select(.type == "wallpaper_mask") | .maskChoke // empty] | last // empty' "$active_preset" 2>/dev/null || true)"
-        [[ -z "$rembg_model" && -n "$_pm" ]] && rembg_model="$_pm"
         [[ -n "$_pc" ]] && rembg_choke="$_pc"
     fi
-    [[ -z "$rembg_model" ]] && rembg_model="birefnet-general"
 
-    log_info "$(_m "Ejecutando rembg inicial sobre $(basename "$chosen_wp") (modelo: $rembg_model)..." "Running initial rembg on $(basename "$chosen_wp") (model: $rembg_model)...")"
+    # En la instalación inicial usar modelos livianos (nunca birefnet-general, cuyo pico ~6-8 GiB provoca OOM en <=8 GiB RAM)
+    if [[ "$mem_avail_mib" -gt 0 && "$mem_avail_mib" -lt 1400 ]]; then
+        rembg_model="u2netp"
+    elif [[ "${chosen_wp,,}" =~ (anime|konachan|yande\.re|danbooru|pixiv|manga|draw|illustration) ]]; then
+        rembg_model="isnet-anime"
+    elif [[ "$mem_total_mib" -gt 0 && "$mem_total_mib" -lt 6000 ]] || [[ "$mem_avail_mib" -gt 0 && "$mem_avail_mib" -lt 2200 ]]; then
+        rembg_model="u2net"
+    else
+        rembg_model="isnet-general-use"
+    fi
+
+    log_info "$(_m "Ejecutando rembg inicial sobre $(basename "$chosen_wp") (modelo seguro: $rembg_model, RAM disp: ${mem_avail_mib} MiB)..." "Running initial rembg on $(basename "$chosen_wp") (safe model: $rembg_model, free RAM: ${mem_avail_mib} MiB)...")"
     local out_json="" mask_path=""
-    out_json="$(nice -n 19 "$rembg_py" -B "$rembg_runner" \
-        --image "$chosen_wp" \
-        --model "$rembg_model" \
-        --choke "$rembg_choke" \
-        --no-notify 2>>"$wp_cache/rembg.log" || true)"
+    local mem_cap_mib=2560
+    if [[ "$mem_avail_mib" -gt 0 ]]; then
+        mem_cap_mib=$(( mem_avail_mib * 60 / 100 ))
+        [[ "$mem_cap_mib" -lt 1024 ]] && mem_cap_mib=1024
+        [[ "$mem_cap_mib" -gt 4096 ]] && mem_cap_mib=4096
+    fi
+    local -a rembg_cmd=(
+        env OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MKL_NUM_THREADS=2 NUMEXPR_NUM_THREADS=2
+        nice -n 19
+        "$rembg_py" -B "$rembg_runner"
+        --image "$chosen_wp"
+        --model "$rembg_model"
+        --choke "$rembg_choke"
+        --no-notify
+    )
+    if command -v timeout >/dev/null 2>&1; then
+        rembg_cmd=(timeout 180 "${rembg_cmd[@]}")
+    fi
+    if command -v systemd-run >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
+        out_json="$(systemd-run --user --scope --quiet \
+            -p "MemoryHigh=${mem_cap_mib}M" \
+            -p "MemoryMax=$(( mem_cap_mib + 512 ))M" \
+            -p "CPUQuota=150%" \
+            "${rembg_cmd[@]}" 2>>"$wp_cache/rembg.log" || true)"
+    else
+        out_json="$("${rembg_cmd[@]}" 2>>"$wp_cache/rembg.log" || true)"
+    fi
 
     if command -v jq >/dev/null 2>&1 && [[ -n "$out_json" ]]; then
         mask_path="$(printf '%s' "$out_json" | jq -r '.mask_path // empty' 2>/dev/null || true)"
@@ -849,4 +887,9 @@ _setup_rembg_lockscreen() {
         : > "$XDG_CACHE_HOME/qs-wallpaper/rembg.disabled"
         log_info "$(_m "Setup de rembg omitido por el usuario (podés activarlo luego con: $rembg_script)" "rembg setup skipped by user (you can enable it later with: $rembg_script)")"
     fi
+}
+
+phase_rembg() {
+    log_step "$(_m "Fase final: Lockscreen rembg (efecto profundidad)" "Final phase: Lockscreen rembg (depth effect)")"
+    _setup_rembg_lockscreen
 }

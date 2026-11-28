@@ -107,7 +107,5 @@ phase_post() {
 
     _ensure_user_hw_groups
     _configure_systemd_services
-
-    _setup_rembg_lockscreen
 }
 

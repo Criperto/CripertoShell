@@ -287,6 +287,7 @@ main() {
     phase_system_multiuser
     local verify_rc=0
     phase_verify || verify_rc=$?
+    phase_rembg || true
     _print_session_notice
     _prompt_hyprland_session_restart "$verify_rc"
     return "$verify_rc"

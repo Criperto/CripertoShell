@@ -175,11 +175,6 @@ _tui_sim_install_pipeline() {
     _tui_sim_pause
 
     log_step "$(_m "[DRY-RUN] Fase 5: Post-instalación y servicios" "[DRY-RUN] Phase 5: Post-install & services")"
-    if [[ "$SKIP_REMBG" -eq 0 && "${TUI_INSTALL_REMBG:-1}" -eq 1 ]]; then
-        log_ok "$(_m "Simulado: entorno rembg + máscara inicial para wallpaper activo (y en futuros cambios)" "Simulated: rembg venv + initial depth mask for active wallpaper (and future changes)")"
-    else
-        log_info "$(_m "Simulado: setup rembg omitido" "Simulated: rembg setup skipped")"
-    fi
     if [[ "${SKIP_SERVICES:-0}" -eq 1 ]]; then
         log_info "$(_m "Simulado: servicios systemd omitidos" "Simulated: systemd services skipped")"
     else
@@ -197,6 +192,14 @@ _tui_sim_install_pipeline() {
 
     log_step "$(_m "[DRY-RUN] Verificación final (simulada)" "[DRY-RUN] Final verification (simulated)")"
     log_ok "$(_m "Simulado: binarios, CripertoShell, Hyprland, caché de paleta y 0 symlinks rotos" "Simulated: binaries, CripertoShell, Hyprland, palette cache & 0 broken symlinks")"
+    _tui_sim_pause
+
+    log_step "$(_m "[DRY-RUN] Fase final: Lockscreen rembg (efecto profundidad)" "[DRY-RUN] Final phase: Lockscreen rembg (depth effect)")"
+    if [[ "$SKIP_REMBG" -eq 0 && "${TUI_INSTALL_REMBG:-1}" -eq 1 ]]; then
+        log_ok "$(_m "Simulado: entorno rembg + máscara liviana segura al final de la instalación" "Simulated: rembg venv + safe lightweight mask at end of install")"
+    else
+        log_info "$(_m "Simulado: setup rembg omitido" "Simulated: rembg setup skipped")"
+    fi
     _tui_sim_pause
     return 0
 }
@@ -242,7 +245,7 @@ _tui_run_install_pipeline() {
         return 1
     fi
     if [[ "${TEST_MODE:-0}" -eq 1 ]]; then
-        _tui_start_exec_surface "[TEST] $(_t exec_running)" 8
+        _tui_start_exec_surface "[TEST] $(_t exec_running)" 9
         _tui_sim_install_pipeline
         _tui_finish_exec_surface
         _tui_screen_summary "install" 0 0
@@ -252,7 +255,7 @@ _tui_run_install_pipeline() {
 
     _start_caffeine_inhibit || true
     _tui_prepare_sudo_before_exec
-    _tui_start_exec_surface "$(_t exec_running)" 9
+    _tui_start_exec_surface "$(_t exec_running)" 10
     if [[ "${CAFFEINE_ACTIVE:-0}" -eq 1 ]]; then
         log_ok "$(_m "Modo cafeína activo (suspensión bloqueada durante la instalación)" "Caffeine mode active (auto-suspend inhibited during install)")"
     fi
@@ -273,6 +276,9 @@ _tui_run_install_pipeline() {
     local verify_rc=0
     phase_verify || verify_rc=$?
     [[ "$irc" -ne 0 ]] && verify_rc="$irc"
+    if [[ "$irc" -eq 0 ]]; then
+        phase_rembg || true
+    fi
 
     _tui_finish_exec_surface
     local ask_exit=$(( TUI_OPT_HYPR_EXIT == 1 ? 1 : 0 ))
