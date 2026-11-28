@@ -107,8 +107,67 @@ _stop_sudo_keepalive() {
     fi
 }
 
+_stop_caffeine_inhibit() {
+    if [[ -n "${CAFFEINE_INHIBIT_PID:-}" ]]; then
+        pkill -TERM -P "$CAFFEINE_INHIBIT_PID" 2>/dev/null || true
+        kill "$CAFFEINE_INHIBIT_PID" 2>/dev/null || true
+        CAFFEINE_INHIBIT_PID=""
+    fi
+    CAFFEINE_ACTIVE=0
+}
+
+_start_caffeine_inhibit() {
+    if [[ "${NO_CAFFEINE:-0}" -eq 1 || "${TEST_MODE:-0}" -eq 1 || "${CHECK_ONLY:-0}" -eq 1 ]]; then
+        return 0
+    fi
+    if [[ -n "${CAFFEINE_INHIBIT_PID:-}" ]] && kill -0 "$CAFFEINE_INHIBIT_PID" 2>/dev/null; then
+        return 0
+    fi
+    command -v systemd-inhibit >/dev/null 2>&1 || return 0
+
+    local what="" pid=""
+    local watch_cmd='
+        parent_pid="$1"
+        has_ss=0
+        if [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]] && command -v gdbus >/dev/null 2>&1; then
+            has_ss=1
+        fi
+        tick=0
+        while kill -0 "$parent_pid" 2>/dev/null; do
+            if [[ "$has_ss" -eq 1 && $((tick % 20)) -eq 0 ]]; then
+                gdbus call --session \
+                    --dest org.freedesktop.ScreenSaver \
+                    --object-path /org/freedesktop/ScreenSaver \
+                    --method org.freedesktop.ScreenSaver.SimulateUserActivity >/dev/null 2>&1 || true
+            fi
+            tick=$((tick + 1))
+            sleep 2
+        done
+    '
+
+    for what in "idle:sleep:handle-lid-switch" "idle:sleep"; do
+        systemd-inhibit \
+            --what="$what" \
+            --who="CripertoOS" \
+            --why="$(_m "Instalación de CripertoOS en curso" "CripertoOS installation in progress")" \
+            --mode=block \
+            bash -c "$watch_cmd" _ "$$" >/dev/null 2>&1 &
+        pid=$!
+        sleep 0.15
+        if kill -0 "$pid" 2>/dev/null; then
+            CAFFEINE_INHIBIT_PID="$pid"
+            CAFFEINE_ACTIVE=1
+            CAFFEINE_BACKEND="systemd-inhibit ($what)"
+            _register_cleanup_traps
+            return 0
+        fi
+    done
+    return 0
+}
+
 _cleanup_on_exit() {
     _stop_sudo_keepalive
+    _stop_caffeine_inhibit
     if [[ -n "${SUDO_ASKPASS_TMP:-}" ]]; then
         rm -f "$SUDO_ASKPASS_TMP" 2>/dev/null || true
         SUDO_ASKPASS_TMP=""

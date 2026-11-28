@@ -74,6 +74,11 @@ SYS_WALL_DIR="${SYS_WALL_DIR:-/usr/share/wallpapers/criperto}"
 PRIV_MODE=""
 SUDO_KEEPALIVE_PID=""
 SUDO_ASKPASS_TMP=""
+NO_CAFFEINE="${NO_CAFFEINE:-0}"
+CAFFEINE_INHIBIT_PID=""
+CAFFEINE_ACTIVE=0
+CAFFEINE_BACKEND=""
+CRIPERTO_ORIG_LOCALE="${CRIPERTO_ORIG_LOCALE:-}"
 DISTRO_PRETTY="Desconocida"
 DISTRO_ID=""
 DISTRO_ID_LIKE=""
@@ -88,6 +93,7 @@ Opciones:
   -y, --yes           Acepta confirmaciones automáticamente
       --lang=es|en    Fija idioma de interfaz y mensajes (auto si se omite)
       --no-mouse      Deshabilita soporte de clicks con mouse en la TUI
+      --no-caffeine   No inhibe la suspensión/apagado de pantalla durante la instalación
       --check-only    Solo verifica entorno, repos y enlaces (sin modificar archivos)
       --uninstall     Desinstala CripertoOS restaurando estado previo (sin quitar paquetes generales)
       --remove-gtk4-live-css Con --uninstall, revierte gtk4-live-css a gtk4 oficial sin preguntar
@@ -123,6 +129,7 @@ Options:
   -y, --yes           Automatically accept confirmations
       --lang=es|en    Set interface and log language (auto-detected if omitted)
       --no-mouse      Disable mouse click support in the TUI
+      --no-caffeine   Do not inhibit system sleep/idle during installation
       --check-only    Verify environment, repos and symlinks only (no file changes)
       --uninstall     Uninstall CripertoOS and restore previous state (keeps general packages)
       --remove-gtk4-live-css With --uninstall, revert gtk4-live-css to official gtk4 without prompting
@@ -160,6 +167,7 @@ _parse_args() {
             --lang=es|--lang=en) TUI_LANG="${1#--lang=}"; shift ;;
             --lang)             TUI_LANG="${2:-}"; shift 2 ;;
             --no-mouse)         TUI_MOUSE=0; shift ;;
+            --no-caffeine)      NO_CAFFEINE=1; shift ;;
             --check-only)       CHECK_ONLY=1; shift ;;
             --uninstall)        UNINSTALL=1; shift ;;
             --remove-gtk4-live-css) REMOVE_GTK4_LIVE_CSS=1; shift ;;
@@ -217,18 +225,22 @@ do
 done
 unset _crip_mod _crip_mod_path
 _tui_detect_lang
+_ensure_utf8_ctype
 
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     _parse_args "$@"
     _tui_detect_lang
+    _ensure_utf8_ctype
     _assert_non_root
 fi
 
 main() {
     _tui_detect_lang
+    _ensure_utf8_ctype
     if [[ "$UNINSTALL" -eq 0 && "$CHECK_ONLY" -eq 0 && "$TEST_MODE" -eq 0 ]]; then
         mkdir -p "$CRIPERTO_STATE_DIR"
         printf '%s\n' "$SCRIPT_DIR" > "$CRIPERTO_STATE_DIR/installer-dir"
+        _start_caffeine_inhibit || true
     fi
 
     if _tui_can_run; then
@@ -261,6 +273,9 @@ main() {
     _assert_arch_distro || exit 1
     _detect_distro_info || true
     log_ok "$(_m "Distribución Arch compatible detectada (/etc/os-release):" "Compatible Arch-based distro detected (/etc/os-release):") $DISTRO_PRETTY"
+    if [[ "${CAFFEINE_ACTIVE:-0}" -eq 1 ]]; then
+        log_ok "$(_m "Modo cafeína activo (suspensión bloqueada durante la instalación)" "Caffeine mode active (auto-suspend inhibited during install)")"
+    fi
 
     phase_pkgs
     phase_repos

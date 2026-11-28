@@ -250,8 +250,12 @@ _tui_run_install_pipeline() {
         return 0
     fi
 
+    _start_caffeine_inhibit || true
     _tui_prepare_sudo_before_exec
     _tui_start_exec_surface "$(_t exec_running)" 9
+    if [[ "${CAFFEINE_ACTIVE:-0}" -eq 1 ]]; then
+        log_ok "$(_m "Modo cafeína activo (suspensión bloqueada durante la instalación)" "Caffeine mode active (auto-suspend inhibited during install)")"
+    fi
 
     local irc=0
     phase_pkgs || irc=$?

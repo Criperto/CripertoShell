@@ -9,6 +9,10 @@ declare -A _TUI_ES=()
 declare -A _TUI_EN=()
 
 _read_system_locale() {
+    if [[ -n "${CRIPERTO_ORIG_LOCALE:-}" ]]; then
+        printf '%s' "$CRIPERTO_ORIG_LOCALE"
+        return 0
+    fi
     local cand="" clean="" low="" lang_list="${LANGUAGE:-}"
     for cand in \
         "${LC_ALL:-}" \
@@ -22,6 +26,7 @@ _read_system_locale() {
         clean="${clean//[[:space:]]/}"
         low="${clean,,}"
         if [[ -n "$low" && "$low" != "c" && "$low" != "posix" ]]; then
+            CRIPERTO_ORIG_LOCALE="$clean"
             printf '%s' "$clean"
             return 0
         fi
@@ -35,11 +40,56 @@ _read_system_locale() {
         clean="${clean//-/_}"
         low="${clean,,}"
         if [[ -n "$low" && "$low" != "c" && "$low" != "posix" ]]; then
+            CRIPERTO_ORIG_LOCALE="$clean"
             printf '%s' "$clean"
             return 0
         fi
     fi
     return 0
+}
+
+_ensure_utf8_ctype() {
+    # Guardar locale original antes de normalizar LC_CTYPE/LC_ALL para slicing UTF-8 en bash
+    _read_system_locale >/dev/null 2>&1 || true
+
+    local cm=""
+    if command -v locale >/dev/null 2>&1; then
+        cm="$(locale charmap 2>/dev/null || true)"
+        if [[ "$cm" == "UTF-8" ]]; then
+            return 0
+        fi
+    fi
+
+    # Si LC_ALL apunta a un locale aún no generado (ej. ja_JP.UTF-8 sin locale-gen),
+    # glibc degrada LC_CTYPE a ANSI_X3.4-1968 y corta glifos UTF-8 a la mitad.
+    if [[ -n "${LC_ALL:-}" ]]; then
+        if [[ -z "${LC_MESSAGES:-}" ]]; then
+            export LC_MESSAGES="$LC_ALL"
+        fi
+        unset LC_ALL
+    fi
+
+    local cand="" found=""
+    for cand in C.UTF-8 C.utf8 en_US.UTF-8 en_US.utf8; do
+        if [[ "$(LC_ALL="$cand" locale charmap 2>/dev/null || true)" == "UTF-8" ]]; then
+            found="$cand"
+            break
+        fi
+    done
+
+    if [[ -z "$found" ]] && command -v locale >/dev/null 2>&1; then
+        while IFS= read -r cand; do
+            [[ -z "$cand" ]] && continue
+            if [[ "$(LC_ALL="$cand" locale charmap 2>/dev/null || true)" == "UTF-8" ]]; then
+                found="$cand"
+                break
+            fi
+        done < <(locale -a 2>/dev/null | grep -iE 'utf-?8$' | head -n 5 || true)
+    fi
+
+    if [[ -n "$found" ]]; then
+        export LC_CTYPE="$found"
+    fi
 }
 
 _tui_detect_lang() {
