@@ -115,6 +115,18 @@ phase_dotfiles() {
         fi
     fi
 
+    # Inicializar idioma de CripertoShell si aún no existe i18n.conf (detecta locale con fallback a inglés)
+    local i18n_conf="$XDG_CONFIG_HOME/cripertoshell/i18n.conf"
+    if [[ ! -f "$i18n_conf" ]]; then
+        mkdir -p "$XDG_CONFIG_HOME/cripertoshell"
+        local detected_shell_lang="en"
+        if declare -F _resolve_shell_i18n_lang >/dev/null 2>&1; then
+            detected_shell_lang="$(_resolve_shell_i18n_lang "$qs_dir")"
+        fi
+        printf 'language=%s\n' "$detected_shell_lang" > "$i18n_conf"
+        log_info "$(_m "Idioma inicial de CripertoShell detectado:" "Detected initial CripertoShell language:") $detected_shell_lang"
+    fi
+
     # Sembrar preset editable localizado de lockscreen si aún no hay presets de usuario
     if [[ -f "$qs_dir/scripts/settings/seed-lockscreen-presets.sh" ]]; then
         chmod +x "$qs_dir/scripts/settings/seed-lockscreen-presets.sh" 2>/dev/null || true

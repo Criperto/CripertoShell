@@ -80,7 +80,7 @@ DISTRO_ID_LIKE=""
 DISTRO_IS_ARCH=0
 
 usage() {
-    if [[ "${TUI_LANG:-es}" == "es" ]]; then
+    if [[ "${TUI_LANG:-en}" == "es" ]]; then
         cat <<EOF
 Uso: $(basename "$0") [opciones]
 

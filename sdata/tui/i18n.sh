@@ -8,16 +8,82 @@ fi
 declare -A _TUI_ES=()
 declare -A _TUI_EN=()
 
+_read_system_locale() {
+    local cand="" clean="" low="" lang_list="${LANGUAGE:-}"
+    for cand in \
+        "${LC_ALL:-}" \
+        "${LC_MESSAGES:-}" \
+        "${lang_list%%:*}" \
+        "${LANG:-}"
+    do
+        clean="${cand%%.*}"
+        clean="${clean%%@*}"
+        clean="${clean//-/_}"
+        clean="${clean//[[:space:]]/}"
+        low="${clean,,}"
+        if [[ -n "$low" && "$low" != "c" && "$low" != "posix" ]]; then
+            printf '%s' "$clean"
+            return 0
+        fi
+    done
+
+    local locale_conf="${CRIPERTO_LOCALE_CONF:-/etc/locale.conf}"
+    if [[ -r "$locale_conf" ]]; then
+        cand="$(sed -n -E 's/^[[:space:]]*(LC_ALL|LC_MESSAGES|LANG)[[:space:]]*=[[:space:]]*["'\'']?([^"'\''#[:space:]]+).*/\2/p' "$locale_conf" 2>/dev/null | head -n1 || true)"
+        clean="${cand%%.*}"
+        clean="${clean%%@*}"
+        clean="${clean//-/_}"
+        low="${clean,,}"
+        if [[ -n "$low" && "$low" != "c" && "$low" != "posix" ]]; then
+            printf '%s' "$clean"
+            return 0
+        fi
+    fi
+    return 0
+}
+
 _tui_detect_lang() {
     if [[ "${TUI_LANG,,}" == "es" || "${TUI_LANG,,}" == "en" ]]; then
         TUI_LANG="${TUI_LANG,,}"
         return 0
     fi
-    local loc="${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}"
+    local loc
+    loc="$(_read_system_locale)"
     case "${loc,,}" in
-        es|es_*|es-*) TUI_LANG="es" ;;
-        *)            TUI_LANG="en" ;;
+        es|es_*) TUI_LANG="es" ;;
+        *)       TUI_LANG="en" ;;
     esac
+}
+
+_resolve_shell_i18n_lang() {
+    local qs_dir="${1:-}"
+    local loc="" low="" code="en"
+    loc="$(_read_system_locale)"
+    low="${loc,,}"
+
+    case "$low" in
+        es_ar|es_uy|es_py|es_bo|es_cl|es_419|es_mx|es_pe|es_ec|es_co|es_ve)
+            code="es_ar" ;;
+        es*) code="es_es" ;;
+        en_ca) code="en_ca" ;;
+        en*) code="en" ;;
+        pt*) code="pt" ;;
+        ja*) code="ja" ;;
+        zh*) code="zh" ;;
+        de*) code="de" ;;
+        fr*) code="fr" ;;
+        ru*) code="ru" ;;
+        hi*) code="hi" ;;
+        ko*) code="ko" ;;
+        vi*) code="vi" ;;
+        th*) code="th" ;;
+        *)   code="en" ;;
+    esac
+
+    if [[ -n "$qs_dir" && -d "$qs_dir/languages" && ! -d "$qs_dir/languages/$code" ]]; then
+        code="en"
+    fi
+    printf '%s' "$code"
 }
 
 _tui_toggle_lang() {
