@@ -127,6 +127,32 @@ phase_dotfiles() {
         log_info "$(_m "Idioma inicial de CripertoShell detectado:" "Detected initial CripertoShell language:") $detected_shell_lang"
     fi
 
+    # Si no existe sidepanel.conf y no se detecta hardware Wi-Fi ni Bluetooth, usar layout alternativo
+    # añadiendo fila inferior con Bandeja, No molestar y Modo Juego (en vez de dejar fila Wi-Fi/BT vacía).
+    local sidepanel_conf="$XDG_CONFIG_HOME/cripertoshell/sidepanel.conf"
+    if [[ ! -f "$sidepanel_conf" ]]; then
+        local has_wifi_hw=0 has_bt_hw=0
+        if compgen -G "/sys/class/net/*/wireless" >/dev/null 2>&1; then
+            has_wifi_hw=1
+        elif command -v nmcli >/dev/null 2>&1 && nmcli -t -f TYPE dev 2>/dev/null | grep -qiE '^wifi$'; then
+            has_wifi_hw=1
+        elif command -v rfkill >/dev/null 2>&1 && rfkill list wifi 2>/dev/null | grep -q .; then
+            has_wifi_hw=1
+        fi
+        if compgen -G "/sys/class/bluetooth/*" >/dev/null 2>&1; then
+            has_bt_hw=1
+        elif command -v rfkill >/dev/null 2>&1 && rfkill list bluetooth 2>/dev/null | grep -q .; then
+            has_bt_hw=1
+        elif command -v bluetoothctl >/dev/null 2>&1 && bluetoothctl list 2>/dev/null | grep -q .; then
+            has_bt_hw=1
+        fi
+        if [[ "$has_wifi_hw" -eq 0 && "$has_bt_hw" -eq 0 ]]; then
+            mkdir -p "$XDG_CONFIG_HOME/cripertoshell"
+            printf 'quickSettingsRowsJson = [{"type":"tiles","columns":2,"spanScale":12,"items":["nightlight","recording"],"spans":[6,6]},{"type":"tiles","columns":3,"spanScale":12,"items":["tray","dnd","gamemode"],"spans":[4,4,4]},{"type":"volume"}]\n' > "$sidepanel_conf"
+            log_info "$(_m "SidePanel configurado para equipo sin Wi-Fi/Bluetooth (+ Bandeja, No molestar, Modo Juego)" "SidePanel configured for no Wi-Fi/Bluetooth (+ System Tray, Do Not Disturb, Game Mode)")"
+        fi
+    fi
+
     # Sembrar preset editable localizado de lockscreen si aún no hay presets de usuario
     if [[ -f "$qs_dir/scripts/settings/seed-lockscreen-presets.sh" ]]; then
         chmod +x "$qs_dir/scripts/settings/seed-lockscreen-presets.sh" 2>/dev/null || true
