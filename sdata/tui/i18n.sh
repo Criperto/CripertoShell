@@ -107,6 +107,8 @@ _tui_init_i18n() {
         [conf_v_wp_def]="Usa default-wallpaper.jpg de CripertoOS"
         [conf_v_gtk4]="Recarga colores GTK4 en vivo al instante"
         [conf_v_rembg]="Entorno Python para profundidad del Lockscreen"
+        [conf_k_sys]="Multi-usuario"
+        [conf_k_svc]="Systemd"
         [conf_v_sys]="Instala /usr/local/bin, /etc/skel y usuarios"
         [conf_v_svc]="Habilita NetworkManager, bluetooth y servicios"
         [conf_v_hypr]="Cuenta regresiva para reiniciar sesión Hyprland"
@@ -232,6 +234,8 @@ _tui_init_i18n() {
         [conf_v_wp_def]="Uses CripertoOS default-wallpaper.jpg"
         [conf_v_gtk4]="Instant GTK4 CSS live-reload"
         [conf_v_rembg]="Python venv for Lockscreen depth effect"
+        [conf_k_sys]="Multi-user"
+        [conf_k_svc]="Systemd"
         [conf_v_sys]="Deploys /usr/local/bin, /etc/skel & users"
         [conf_v_svc]="Enables NetworkManager, bluetooth & services"
         [conf_v_hypr]="Countdown to exit active Hyprland session"
@@ -282,10 +286,18 @@ _tui_init_i18n() {
 
 _t() {
     local k="$1"
-    if [[ "$TUI_LANG" == "es" ]]; then
+    if [[ "${TUI_LANG:-en}" == "es" ]]; then
         printf '%s' "${_TUI_ES[$k]:-$k}"
     else
         printf '%s' "${_TUI_EN[$k]:-$k}"
+    fi
+}
+
+_m() {
+    if [[ "${TUI_LANG:-en}" == "es" ]]; then
+        printf '%s' "$1"
+    else
+        printf '%s' "${2:-$1}"
     fi
 }
 

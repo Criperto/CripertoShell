@@ -30,35 +30,35 @@ _uninstall_gtk4_live_css() {
         return 0
     fi
 
-    printf "\n${C_BLU}==> Opcional: Parche GTK4 (gtk4-live-css)${C_RST}\n"
-    printf "  • Detectado gtk4-live-css / repositorio [saneaspect] en %s.\n" "$conf"
-    printf "  • Si lo desinstalás, se quitará [saneaspect] y se reinstalará el paquete oficial 'gtk4'\n"
-    printf "    (no se desinstalará ningún otro paquete del sistema).\n"
+    printf "\n${C_BLU}==> %s${C_RST}\n" "$(_m "Opcional: Parche GTK4 (gtk4-live-css)" "Optional: GTK4 patch (gtk4-live-css)")"
+    printf "  • %s\n" "$(_m "Detectado gtk4-live-css / repositorio [saneaspect] en $conf." "Detected gtk4-live-css / [saneaspect] repository in $conf.")"
+    printf "  • %s\n" "$(_m "Si lo desinstalás, se quitará [saneaspect] y se reinstalará el paquete oficial 'gtk4'" "If removed, [saneaspect] will be removed and official 'gtk4' reinstalled")"
+    printf "    (%s).\n" "$(_m "no se desinstalará ningún otro paquete del sistema" "no other system packages will be uninstalled")"
 
     local do_remove=0
     if [[ "$REMOVE_GTK4_LIVE_CSS" -eq 1 ]]; then
         do_remove=1
     elif [[ "${TUI_UNINSTALL_GTK4_DECIDED:-0}" -eq 1 ]]; then
-        log_info "Parche gtk4-live-css conservado por elección del usuario"
+        log_info "$(_m "Parche gtk4-live-css conservado por elección del usuario" "gtk4-live-css patch kept by user choice")"
         return 0
     elif [[ "$AUTO_YES" -eq 1 ]]; then
-        log_info "Parche gtk4-live-css conservado en modo -y (pasá --remove-gtk4-live-css para revertirlo a gtk4 oficial)"
+        log_info "$(_m "Parche gtk4-live-css conservado en modo -y (pasá --remove-gtk4-live-css para revertirlo a gtk4 oficial)" "gtk4-live-css patch kept in -y mode (pass --remove-gtk4-live-css to revert to official gtk4)")"
         return 0
-    elif confirm "¿Quitar el parche gtk4-live-css, remover [saneaspect] y volver al paquete oficial 'gtk4'?" "N"; then
+    elif confirm "$(_m "¿Quitar el parche gtk4-live-css, remover [saneaspect] y volver al paquete oficial 'gtk4'?" "Remove gtk4-live-css patch, remove [saneaspect] and revert to official 'gtk4'?")" "N"; then
         do_remove=1
     else
-        log_info "Parche gtk4-live-css conservado por elección del usuario"
+        log_info "$(_m "Parche gtk4-live-css conservado por elección del usuario" "gtk4-live-css patch kept by user choice")"
         return 0
     fi
 
     if [[ "$do_remove" -eq 1 ]]; then
         _remove_pacman_saneaspect_repo "$conf"
         if [[ "$has_pkg" -eq 1 ]] && command -v pacman >/dev/null 2>&1; then
-            log_info "Reinstalando 'gtk4' oficial para reemplazar 'gtk4-live-css'..."
+            log_info "$(_m "Reinstalando 'gtk4' oficial para reemplazar 'gtk4-live-css'..." "Reinstalling official 'gtk4' to replace 'gtk4-live-css'...")"
             if _sudo pacman -Syu --noconfirm --ask=4 gtk4; then
-                log_ok "Paquete 'gtk4' oficial restaurado"
+                log_ok "$(_m "Paquete 'gtk4' oficial restaurado" "Official 'gtk4' package restored")"
             else
-                log_warn "No se pudo reinstalar 'gtk4' automáticamente; podés hacerlo luego con: sudo pacman -S gtk4"
+                log_warn "$(_m "No se pudo reinstalar 'gtk4' automáticamente; podés hacerlo luego con: sudo pacman -S gtk4" "Could not reinstall 'gtk4' automatically; you can run later: sudo pacman -S gtk4")"
             fi
         fi
     fi
@@ -77,7 +77,7 @@ _uninstall_restore_gsettings() {
             v="${line#*=}"
             gsettings set org.gnome.desktop.interface "$k" "$v" 2>/dev/null || true
         done < "$gs_file"
-        log_ok "Preferencias previas de gsettings restauradas"
+        log_ok "$(_m "Preferencias previas de gsettings restauradas" "Previous gsettings preferences restored")"
         return 0
     fi
 
@@ -128,8 +128,8 @@ _uninstall_user_tree() {
 
     # Seguridad dev: si hay .git en ~/.config/quickshell sin manifest.tsv, no borrar sin confirmación extra
     if [[ "$is_primary" -eq 1 && -d "$qs_root/.git" && ! -f "$manifest_file" ]]; then
-        if ! confirm "$qs_root contiene un repo .git (posible workspace de desarrollo) y no tiene manifest. ¿Eliminar $qs_root de todas formas?" "N"; then
-            log_info "Se conserva $qs_root (.git dev)"
+        if ! confirm "$(_m "$qs_root contiene un repo .git (posible workspace de desarrollo) y no tiene manifest. ¿Eliminar $qs_root de todas formas?" "$qs_root contains a .git repo (possible dev workspace) with no manifest. Delete $qs_root anyway?")" "N"; then
+            log_info "$(_m "Se conserva $qs_root (.git dev)" "Keeping $qs_root (.git dev)")"
             skip_quickshell=1
         fi
     fi
@@ -220,7 +220,7 @@ _uninstall_user_tree() {
                 _sys_exec "$target_home" rm -rf "$dst"
             fi
         done < "$manifest_file"
-        log_ok "Estado previo restaurado desde baseline en $target_home"
+        log_ok "$(_m "Estado previo restaurado desde baseline en $target_home" "Previous state restored from baseline in $target_home")"
     else
         # Compatibilidad fallback con instalaciones previas sin manifest.tsv
         local oldest_bak=""
@@ -232,7 +232,7 @@ _uninstall_user_tree() {
                 _sys_exec "$target_home" rm -rf "$cfg_dir/$bname"
                 _sys_exec "$target_home" cp -a --no-preserve=ownership "$bitem" "$cfg_dir/$bname"
             done < <(find "$oldest_bak/.config" -mindepth 1 -maxdepth 1 -print0)
-            log_ok "Restaurado respaldo previo desde $oldest_bak"
+            log_ok "$(_m "Restaurado respaldo previo desde $oldest_bak" "Restored previous backup from $oldest_bak")"
         fi
         if [[ "$skip_quickshell" -eq 0 ]]; then
             local qs_bak
@@ -240,7 +240,7 @@ _uninstall_user_tree() {
             if [[ -n "$qs_bak" ]]; then
                 _sys_exec "$target_home" rm -rf "$qs_root"
                 _sys_exec "$target_home" mv "$qs_bak" "$qs_root"
-                log_ok "Restaurado $qs_bak -> $qs_root"
+                log_ok "$(_m "Restaurado" "Restored") $qs_bak -> $qs_root"
             fi
         fi
         local hypr_bak
@@ -248,7 +248,7 @@ _uninstall_user_tree() {
         if [[ -n "$hypr_bak" ]]; then
             _sys_exec "$target_home" rm -rf "$cfg_dir/hypr"
             _sys_exec "$target_home" mv "$hypr_bak" "$cfg_dir/hypr"
-            log_ok "Restaurado $hypr_bak -> $cfg_dir/hypr"
+            log_ok "$(_m "Restaurado" "Restored") $hypr_bak -> $cfg_dir/hypr"
         fi
     fi
 
@@ -296,7 +296,7 @@ _uninstall_skel() {
         changed=1
     fi
     _sys_exec "$SKEL_DIR" rmdir "$SKEL_DIR/.local/share/themes" "$SKEL_DIR/.local/share" "$SKEL_DIR/.local/bin" "$SKEL_DIR/.local" "$SKEL_DIR/.config" 2>/dev/null || true
-    [[ "$changed" -eq 1 ]] && log_ok "Plantilla CripertoOS removida de $SKEL_DIR"
+    [[ "$changed" -eq 1 ]] && log_ok "$(_m "Plantilla CripertoOS removida de $SKEL_DIR" "CripertoOS template removed from $SKEL_DIR")"
 }
 
 _uninstall_system_layer() {
@@ -317,11 +317,11 @@ _uninstall_system_layer() {
                 bak="$BASELINE_DIR/$rel"
                 if [[ -e "$bak" ]]; then
                     _sudo install -Dm644 "$bak" "$orig"
-                    log_ok "Restaurado $orig"
+                    log_ok "$(_m "Restaurado" "Restored") $orig"
                 fi
             elif [[ "$kind" == "ADDED" ]]; then
                 _sudo rm -f "$orig"
-                log_ok "Removido $orig"
+                log_ok "$(_m "Removido" "Removed") $orig"
             fi
         done < "$MANIFEST_FILE"
     fi
@@ -331,19 +331,19 @@ _uninstall_system_layer() {
     for f in qs-helper qs-reload qs-slurp qs-wlogout qs-custom-launcher qs-lock qs-shortcuts qs-menu qs-files qs-asksudo criperto-user-init; do
         if _sys_exec "$SYS_LOCAL_BIN" test -e "$SYS_LOCAL_BIN/$f" || _sys_exec "$SYS_LOCAL_BIN" test -L "$SYS_LOCAL_BIN/$f"; then
             _sys_exec "$SYS_LOCAL_BIN" rm -f "$SYS_LOCAL_BIN/$f"
-            log_ok "Removido $SYS_LOCAL_BIN/$f"
+            log_ok "$(_m "Removido" "Removed") $SYS_LOCAL_BIN/$f"
         fi
     done
 
     if _sys_exec "$SYS_WALL_DIR" test -d "$SYS_WALL_DIR"; then
         _sys_exec "$SYS_WALL_DIR" rm -rf "$SYS_WALL_DIR"
-        log_ok "Removido $SYS_WALL_DIR"
+        log_ok "$(_m "Removido" "Removed") $SYS_WALL_DIR"
     fi
 
     local pywal_hook="${PYWAL_HOOK_PATH:-/etc/pacman.d/hooks/pywal-matugen.hook}"
     if [[ -f "$pywal_hook" ]]; then
         _sys_exec "$pywal_hook" rm -f "$pywal_hook"
-        log_ok "Removido $pywal_hook"
+        log_ok "$(_m "Removido" "Removed") $pywal_hook"
     fi
 
     local py_backends
@@ -353,7 +353,7 @@ _uninstall_system_layer() {
         if [[ -f "$py_backends/matugen.py" || -f "$py_backends/matugenlight.py" ]]; then
             _sys_exec "$py_backends" rm -f "$py_backends/matugen.py" "$py_backends/matugenlight.py" \
                 "$py_backends/__pycache__/matugen."*.pyc "$py_backends/__pycache__/matugenlight."*.pyc
-            log_ok "Backends matugen removidos de $py_backends"
+            log_ok "$(_m "Backends matugen removidos de $py_backends" "Matugen backends removed from $py_backends")"
         fi
     done
 
@@ -379,15 +379,15 @@ _uninstall_system_layer() {
         done < "$passwd_file"
 
         if [[ "${#other_entries[@]}" -gt 0 ]]; then
-            printf "  Otros usuarios con CripertoOS detectado: %s\n" "${other_names[*]}"
+            printf "  %s %s\n" "$(_m "Otros usuarios con CripertoOS detectado:" "Other users with CripertoOS detected:")" "${other_names[*]}"
             if [[ "${TUI_UNINSTALL_OTHER_USERS:-}" == "0" ]]; then
-                log_info "Limpieza de otros usuarios omitida por elección del usuario"
-            elif [[ "${TUI_UNINSTALL_OTHER_USERS:-}" == "1" ]] || confirm "¿Desinstalar CripertoOS también de estos usuarios?" "Y"; then
+                log_info "$(_m "Limpieza de otros usuarios omitida por elección del usuario" "Cleanup of other users skipped by user choice")"
+            elif [[ "${TUI_UNINSTALL_OTHER_USERS:-}" == "1" ]] || confirm "$(_m "¿Desinstalar CripertoOS también de estos usuarios?" "Uninstall CripertoOS from these users too?")" "Y"; then
                 local entry
                 for entry in "${other_entries[@]}"; do
                     IFS=: read -r u_name u_uid u_gid u_home <<< "$entry"
                     _uninstall_user_tree "$u_home" 0 "$u_uid" "$u_gid"
-                    log_ok "CripertoOS removido de usuario '$u_name'"
+                    log_ok "$(_m "CripertoOS removido de usuario '$u_name'" "CripertoOS removed from user '$u_name'")"
                 done
             fi
         fi
@@ -395,13 +395,13 @@ _uninstall_system_layer() {
 }
 
 phase_uninstall() {
-    log_step "Desinstalación de CripertoOS (conservando paquetes instalados)"
-    printf "  • Restaurará dotfiles y configuraciones previas si existían respaldos.\n"
-    printf "  • Eliminará CripertoShell, Hyprland-config, temas, symlinks, caché y rembg.\n"
-    printf "  • NO desinstalará paquetes generales (hyprland, quickshell, kitty, etc.).\n"
+    log_step "$(_m "Desinstalación de CripertoOS (conservando paquetes instalados)" "Uninstalling CripertoOS (preserving installed packages)")"
+    printf "  • %s\n" "$(_m "Restaurará dotfiles y configuraciones previas si existían respaldos." "Will restore previous dotfiles and configs if backups exist.")"
+    printf "  • %s\n" "$(_m "Eliminará CripertoShell, Hyprland-config, temas, symlinks, caché y rembg." "Will remove CripertoShell, Hyprland-config, themes, symlinks, cache and rembg.")"
+    printf "  • %s\n" "$(_m "NO desinstalará paquetes generales (hyprland, quickshell, kitty, etc.)." "Will NOT uninstall general packages (hyprland, quickshell, kitty, etc.).")"
 
-    if [[ "${TUI_UNINSTALL_CONFIRMED:-0}" -ne 1 ]] && ! confirm "¿Confirmás desinstalar CripertoOS ahora?" "N"; then
-        log_info "Desinstalación cancelada."
+    if [[ "${TUI_UNINSTALL_CONFIRMED:-0}" -ne 1 ]] && ! confirm "$(_m "¿Confirmás desinstalar CripertoOS ahora?" "Confirm uninstalling CripertoOS now?")" "N"; then
+        log_info "$(_m "Desinstalación cancelada." "Uninstall cancelled.")"
         return 0
     fi
 
@@ -410,9 +410,9 @@ phase_uninstall() {
     _uninstall_system_layer
     _uninstall_user_tree "$HOME" 1
 
-    log_ok "Desinstalación completada. Todos tus paquetes se conservaron."
+    log_ok "$(_m "Desinstalación completada. Todos tus paquetes se conservaron." "Uninstall completed. All your packages were preserved.")"
     if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] && command -v hyprctl >/dev/null 2>&1; then
-        if [[ "${TUI_ACTIVE:-0}" -eq 0 ]] && confirm "¿Cerrar la sesión actual de Hyprland para volver al gestor de sesión?" "Y"; then
+        if [[ "${TUI_ACTIVE:-0}" -eq 0 ]] && confirm "$(_m "¿Cerrar la sesión actual de Hyprland para volver al gestor de sesión?" "Log out of active Hyprland session now?")" "Y"; then
             hyprctl dispatch exit >/dev/null 2>&1 || true
         fi
     fi

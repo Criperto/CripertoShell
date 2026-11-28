@@ -12,6 +12,7 @@ TUI_DIAG_ARCH_OK=1
 TUI_DIAG_DE="TTY"
 TUI_DIAG_PARU=0
 TUI_DIAG_MON_COUNT=0
+TUI_DIAG_MON_FIRST=""
 TUI_DIAG_MON_SUMMARY="-"
 TUI_DIAG_KBD="-"
 TUI_DIAG_WP=""
@@ -118,12 +119,14 @@ _tui_collect_diagnostics_probes() {
     if [[ "$TUI_DIAG_MON_COUNT" -gt 0 ]]; then
         local _n _w _h _hz _sc _x _y _pri
         IFS=$'\t' read -r _n _w _h _hz _sc _x _y _pri <<< "${TUI_DIAG_MON_ROWS[0]}"
+        TUI_DIAG_MON_FIRST="$_n"
         if [[ "$TUI_DIAG_MON_COUNT" -eq 1 ]]; then
             TUI_DIAG_MON_SUMMARY="$_n (${_w}x${_h}@${_hz})"
         else
-            TUI_DIAG_MON_SUMMARY="$TUI_DIAG_MON_COUNT screens (1: $_n)"
+            TUI_DIAG_MON_SUMMARY="$TUI_DIAG_MON_COUNT $(_m "pantallas" "screens") (1: $_n)"
         fi
     else
+        TUI_DIAG_MON_FIRST=""
         TUI_DIAG_MON_SUMMARY="0"
     fi
 
@@ -185,7 +188,7 @@ _tui_collect_diagnostics() {
             _tui_collect_diagnostics_probes
             declare -p \
                 TUI_DIAG_DE TUI_DIAG_PARU TUI_DIAG_MON_ROWS TUI_DIAG_MON_COUNT \
-                TUI_DIAG_MON_SUMMARY TUI_DIAG_KBD TUI_DIAG_WP TUI_DIAG_GTK4 \
+                TUI_DIAG_MON_FIRST TUI_DIAG_MON_SUMMARY TUI_DIAG_KBD TUI_DIAG_WP TUI_DIAG_GTK4 \
                 TUI_DIAG_REMBG TUI_DIAG_NOTES TUI_DIAG_HYPR QS_PKG_MODE TUI_DIAG_REPO_CNT \
                 TUI_DIAG_AUR_CNT TUI_DIAG_INST_CNT TUI_DIAG_NOCTALIA \
                 2>/dev/null | sed 's/^declare -- /declare -g /; s/^declare -a /declare -ga /' > "$_TUI_LOADER_TMP" || true

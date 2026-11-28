@@ -61,15 +61,17 @@ _detect_sudo_askpass() {
             local wrapper=""
             wrapper="$(mktemp /tmp/criperto-askpass.XXXXXX 2>/dev/null || true)"
             if [[ -n "$wrapper" ]]; then
+                local ap_prompt
+                ap_prompt="$(_m "Contraseña de administrador (sudo):" "Administrator password (sudo):")"
                 case "$gui_tool" in
                     kdialog)
-                        printf '#!/usr/bin/env bash\nexec %q --password "${1:-Contraseña de administrador (sudo):}" --title "CripertoOS"\n' "$gui_bin" > "$wrapper"
+                        printf '#!/usr/bin/env bash\nexec %q --password "${1:-%s}" --title "CripertoOS"\n' "$gui_bin" "$ap_prompt" > "$wrapper"
                         ;;
                     zenity)
                         printf '#!/usr/bin/env bash\nexec %q --password --title="CripertoOS"\n' "$gui_bin" > "$wrapper"
                         ;;
                     yad)
-                        printf '#!/usr/bin/env bash\nexec %q --entry --hide-text --title="CripertoOS" --text="${1:-Contraseña de administrador (sudo):}"\n' "$gui_bin" > "$wrapper"
+                        printf '#!/usr/bin/env bash\nexec %q --entry --hide-text --title="CripertoOS" --text="${1:-%s}"\n' "$gui_bin" "$ap_prompt" > "$wrapper"
                         ;;
                 esac
                 chmod 700 "$wrapper"
@@ -159,7 +161,7 @@ _init_privilege_escalation() {
         return 0
     fi
 
-    log_fail "No se encontró sudo ni pkexec para elevar privilegios"
+    log_fail "$(_m "No se encontró sudo ni pkexec para elevar privilegios" "Neither sudo nor pkexec found for privilege escalation")"
     return 1
 }
 

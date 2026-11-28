@@ -7,9 +7,9 @@ fi
 
 _assert_non_root() {
     if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
-        printf "\n  ${C_RED}[ERROR]${C_RST} No ejecutes %s con sudo ni como root.\n" "$(basename "$0")" >&2
-        printf "  Ejecutalo como tu usuario normal: ./%s\n" "$(basename "$0")" >&2
-        printf "  (El instalador pedirá sudo o pkexec solo cuando sea necesario.)\n\n" >&2
+        printf "\n  ${C_RED}[ERROR]${C_RST} %s\n" "$(_m "No ejecutes $(basename "$0") con sudo ni como root." "Do not run $(basename "$0") with sudo or as root.")" >&2
+        printf "  %s ./%s\n" "$(_m "Ejecutalo como tu usuario normal:" "Run it as your regular user:")" "$(basename "$0")" >&2
+        printf "  (%s)\n\n" "$(_m "El instalador pedirá sudo o pkexec solo cuando sea necesario." "The installer will request sudo or pkexec only when needed.")" >&2
         exit 1
     fi
 }
@@ -17,7 +17,7 @@ _assert_non_root() {
 # ── Validación de distribución basada en Arch (/etc/os-release) ───────────────
 _detect_distro_info() {
     local os_rel="${OS_RELEASE_FILE:-/etc/os-release}"
-    DISTRO_PRETTY="Desconocida"
+    DISTRO_PRETTY="$(_m "Desconocida" "Unknown")"
     DISTRO_ID=""
     DISTRO_ID_LIKE=""
     DISTRO_IS_ARCH=0
@@ -46,7 +46,7 @@ _detect_distro_info() {
 
     DISTRO_ID="$id_val"
     DISTRO_ID_LIKE="$id_like_val"
-    DISTRO_PRETTY="${pname:-${name:-${id_val:-Desconocida}}}"
+    DISTRO_PRETTY="${pname:-${name:-${id_val:-$(_m "Desconocida" "Unknown")}}}"
 
     case " $id_val $id_like_val " in
         *" arch "*|*" archlinux "*|*" archarm "*|*" arch32 "*)
@@ -67,12 +67,13 @@ _assert_arch_distro() {
     if _detect_distro_info; then
         return 0
     fi
-    printf "\n  ${C_RED}[ERROR]${C_RST} Distribución no compatible: %s\n" "$DISTRO_PRETTY" >&2
-    printf "  Verificado en %s → ID=%s%s\n" \
+    printf "\n  ${C_RED}[ERROR]${C_RST} %s %s\n" "$(_m "Distribución no compatible:" "Unsupported distribution:")" "$DISTRO_PRETTY" >&2
+    printf "  %s %s → ID=%s%s\n" \
+        "$(_m "Verificado en" "Checked")" \
         "${OS_RELEASE_FILE:-/etc/os-release}" \
-        "${DISTRO_ID:-desconocido}" \
+        "${DISTRO_ID:-$(_m "desconocido" "unknown")}" \
         "${DISTRO_ID_LIKE:+, ID_LIKE=$DISTRO_ID_LIKE}" >&2
-    printf "  CripertoOS requiere Arch Linux o una distribución basada en Arch (pacman).\n" >&2
-    printf "  Instalación cancelada.\n\n" >&2
+    printf "  %s\n" "$(_m "CripertoOS requiere Arch Linux o una distribución basada en Arch (pacman)." "CripertoOS requires Arch Linux or an Arch-based distribution (pacman).")" >&2
+    printf "  %s\n\n" "$(_m "Instalación cancelada." "Installation cancelled.")" >&2
     return 1
 }

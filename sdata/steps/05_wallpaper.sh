@@ -630,7 +630,7 @@ _detect_de_wallpaper() {
 
 simulate_background_cache() {
     if [[ "$NO_WALLPAPER" -eq 1 ]]; then
-        log_info "Semilla inicial de wallpaper/paleta omitida (--no-wallpaper)"
+        log_info "$(_m "Semilla inicial de wallpaper/paleta omitida (--no-wallpaper)" "Initial wallpaper/palette seed skipped (--no-wallpaper)")"
         return 0
     fi
 
@@ -653,10 +653,10 @@ simulate_background_cache() {
         detected_wp="$(_detect_de_wallpaper "$HOME" "$(id -un)" 1 || true)"
         if [[ -n "$detected_wp" && -f "$detected_wp" ]]; then
             chosen_wp="$detected_wp"
-            log_ok "Wallpaper heredado del entorno gráfico actual: $chosen_wp"
+            log_ok "$(_m "Wallpaper heredado del entorno gráfico actual:" "Inherited active desktop wallpaper:") $chosen_wp"
         elif [[ -f "$default_wp" ]]; then
             chosen_wp="$default_wp"
-            log_info "Sin wallpaper de DE compatible detectado; usando fallback: $chosen_wp"
+            log_info "$(_m "Sin wallpaper de DE compatible detectado; usando fallback:" "No compatible DE wallpaper detected; using fallback:") $chosen_wp"
         fi
     fi
 
@@ -685,11 +685,11 @@ simulate_background_cache() {
             [[ -x "$helper_bin" ]] || helper_bin="$HOME/.local/bin/qs-helper"
             [[ -x "$helper_bin" ]] || helper_bin="$(command -v qs-helper 2>/dev/null || echo "")"
             if [[ -n "$helper_bin" && -x "$helper_bin" ]] && command -v matugen >/dev/null 2>&1; then
-                log_info "Generando paleta matugen inicial desde $(basename "$chosen_wp")..."
+                log_info "$(_m "Generando paleta matugen inicial desde $(basename "$chosen_wp")..." "Generating initial matugen palette from $(basename "$chosen_wp")...")"
                 if "$helper_bin" theme image "$chosen_wp" --config "$XDG_CONFIG_HOME/matugen/config.toml" --out-dir "$XDG_CACHE_HOME/wal" >/dev/null 2>&1; then
-                    log_ok "Paleta matugen generada"
+                    log_ok "$(_m "Paleta matugen generada" "Matugen palette generated")"
                 else
-                    log_warn "qs-helper theme image falló al generar paleta inicial"
+                    log_warn "$(_m "qs-helper theme image falló al generar paleta inicial" "qs-helper theme image failed to generate initial palette")"
                 fi
             fi
         fi
@@ -697,15 +697,15 @@ simulate_background_cache() {
 
     for post_script in "$XDG_CONFIG_HOME/matugen/postrun/gtk-pywal.sh" "$XDG_CONFIG_HOME/matugen/postrun/qt6ct-helium-pywal.sh"; do
         if [[ -x "$post_script" && -s "$XDG_CACHE_HOME/wal/colors" ]]; then
-            log_info "Ejecutando $(basename "$post_script")..."
-            "$post_script" >/dev/null 2>&1 || log_warn "$(basename "$post_script") devolvió advertencia en modo headless"
+            log_info "$(_m "Ejecutando" "Running") $(basename "$post_script")..."
+            "$post_script" >/dev/null 2>&1 || log_warn "$(basename "$post_script") $(_m "devolvió advertencia en modo headless" "returned a warning in headless mode")"
         fi
     done
 }
 
 _generate_initial_rembg_mask() {
     if [[ "${NO_WALLPAPER:-0}" -eq 1 ]]; then
-        log_info "Máscara rembg inicial omitida (--no-wallpaper)"
+        log_info "$(_m "Máscara rembg inicial omitida (--no-wallpaper)" "Initial rembg mask skipped (--no-wallpaper)")"
         return 0
     fi
 
@@ -715,7 +715,7 @@ _generate_initial_rembg_mask() {
     local rembg_py="$XDG_DATA_HOME/quickshell/rembg_venv/bin/python3"
 
     if [[ ! -f "$rembg_runner" || ! -x "$rembg_py" ]]; then
-        log_warn "No se pudo ejecutar rembg inicial (falta rembg_runner.py o venv en $rembg_py)"
+        log_warn "$(_m "No se pudo ejecutar rembg inicial (falta rembg_runner.py o venv en $rembg_py)" "Could not run initial rembg (missing rembg_runner.py or venv in $rembg_py)")"
         return 0
     fi
 
@@ -734,7 +734,7 @@ _generate_initial_rembg_mask() {
         [[ -f "$default_wp" ]] && chosen_wp="$default_wp"
     fi
     if [[ -z "$chosen_wp" || ! -f "$chosen_wp" ]]; then
-        log_warn "Sin imagen de wallpaper disponible para generar máscara rembg inicial"
+        log_warn "$(_m "Sin imagen de wallpaper disponible para generar máscara rembg inicial" "No wallpaper image available to generate initial rembg mask")"
         return 0
     fi
 
@@ -757,7 +757,7 @@ _generate_initial_rembg_mask() {
     fi
     [[ -z "$rembg_model" ]] && rembg_model="birefnet-general"
 
-    log_info "Ejecutando rembg inicial sobre $(basename "$chosen_wp") (modelo: $rembg_model)..."
+    log_info "$(_m "Ejecutando rembg inicial sobre $(basename "$chosen_wp") (modelo: $rembg_model)..." "Running initial rembg on $(basename "$chosen_wp") (model: $rembg_model)...")"
     local out_json="" mask_path=""
     out_json="$(nice -n 19 "$rembg_py" -B "$rembg_runner" \
         --image "$chosen_wp" \
@@ -798,27 +798,27 @@ _generate_initial_rembg_mask() {
             [[ -n "$mon_list" ]] && conf_args+=(--monitors "$mon_list")
             "$helper_bin" "${conf_args[@]}" 2>/dev/null || true
         fi
-        log_ok "Máscara rembg inicial lista ($(basename "$mask_path")) — activa para próximos wallpapers"
+        log_ok "$(_m "Máscara rembg inicial lista ($(basename "$mask_path")) — activa para próximos wallpapers" "Initial rembg mask ready ($(basename "$mask_path")) — active for upcoming wallpapers")"
     else
-        log_warn "No se pudo generar máscara rembg inicial (ver $wp_cache/rembg.log); se generará al cambiar wallpaper"
+        log_warn "$(_m "No se pudo generar máscara rembg inicial (ver $wp_cache/rembg.log); se generará al cambiar wallpaper" "Could not generate initial rembg mask (see $wp_cache/rembg.log); it will generate on next wallpaper change")"
     fi
 }
 
 _setup_rembg_lockscreen() {
     if [[ "$SKIP_REMBG" -eq 1 ]]; then
-        log_info "Configuración de rembg omitida (--skip-rembg)"
+        log_info "$(_m "Configuración de rembg omitida (--skip-rembg)" "rembg setup skipped (--skip-rembg)")"
         return 0
     fi
 
     local rembg_script="$XDG_CONFIG_HOME/quickshell/CripertoShell/scripts/rembg/setup_rembg.sh"
     if [[ ! -f "$rembg_script" ]]; then
-        log_warn "No se encontró $rembg_script; omitiendo setup de rembg"
+        log_warn "$(_m "No se encontró $rembg_script; omitiendo setup de rembg" "$rembg_script not found; skipping rembg setup")"
         return 0
     fi
 
     chmod +x "$rembg_script" 2>/dev/null || true
     if "$rembg_script" --check >/dev/null 2>&1; then
-        log_ok "Entorno rembg para Lockscreen ya está listo"
+        log_ok "$(_m "Entorno rembg para Lockscreen ya está listo" "rembg venv for Lockscreen is already ready")"
         if [[ "${TUI_INSTALL_REMBG:-}" != "0" ]]; then
             _generate_initial_rembg_mask
         else
@@ -833,20 +833,20 @@ _setup_rembg_lockscreen() {
         rembg_choice=1
     elif [[ "${TUI_INSTALL_REMBG:-}" == "0" ]]; then
         rembg_choice=0
-    elif confirm "¿Configurar entorno virtual de rembg para el efecto de profundidad del Lockscreen (descarga rembg + onnxruntime)?" "Y"; then
+    elif confirm "$(_m "¿Configurar entorno virtual de rembg para el efecto de profundidad del Lockscreen (descarga rembg + onnxruntime)?" "Set up rembg virtual environment for Lockscreen depth effect (downloads rembg + onnxruntime)?")" "Y"; then
         rembg_choice=1
     fi
 
     if [[ "$rembg_choice" -eq 1 ]]; then
         if "$rembg_script"; then
-            log_ok "Entorno rembg para Lockscreen configurado correctamente"
+            log_ok "$(_m "Entorno rembg para Lockscreen configurado correctamente" "rembg venv for Lockscreen configured successfully")"
             _generate_initial_rembg_mask
         else
-            log_warn "Falló setup_rembg.sh (podés reintentarlo luego con: $rembg_script)"
+            log_warn "$(_m "Falló setup_rembg.sh (podés reintentarlo luego con: $rembg_script)" "setup_rembg.sh failed (you can retry later with: $rembg_script)")"
         fi
     else
         mkdir -p "$XDG_CACHE_HOME/qs-wallpaper"
         : > "$XDG_CACHE_HOME/qs-wallpaper/rembg.disabled"
-        log_info "Setup de rembg omitido por el usuario (podés activarlo luego con: $rembg_script)"
+        log_info "$(_m "Setup de rembg omitido por el usuario (podés activarlo luego con: $rembg_script)" "rembg setup skipped by user (you can enable it later with: $rembg_script)")"
     fi
 }

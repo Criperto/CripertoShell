@@ -366,14 +366,14 @@ _backup_and_replace_lua() {
         if ! diff -q <(grep -v '^-- ' "$dest" || true) <(grep -v '^-- ' "$tmp_src" || true) >/dev/null 2>&1; then
             local bak="${dest}.bak.$(date +%Y%m%d_%H%M%S)"
             cp -a "$dest" "$bak"
-            log_info "Respaldo de $(basename "$dest") guardado en $bak"
+            log_info "$(_m "Respaldo de $(basename "$dest") guardado en $bak" "Backup of $(basename "$dest") saved to $bak")"
         fi
     fi
     mv -f "$tmp_src" "$dest"
 }
 
 _configure_hypr_monitors_and_workspaces() {
-    log_step "Configurando monitores y workspaces para Hyprland"
+    log_step "$(_m "Configurando monitores y workspaces para Hyprland" "Configuring monitors & workspaces for Hyprland")"
     local hypr_dir="$XDG_CONFIG_HOME/hypr"
     mkdir -p "$hypr_dir"
 
@@ -383,7 +383,7 @@ _configure_hypr_monitors_and_workspaces() {
     _detect_monitors >"$tmp_raw" || true
     if [[ ! -s "$tmp_raw" ]]; then
         rm -f "$tmp_raw"
-        log_warn "No se detectaron monitores conectados; se conserva local/monitors.local.lua y local/workspaces.local.lua actual"
+        log_warn "$(_m "No se detectaron monitores conectados; se conserva local/monitors.local.lua y local/workspaces.local.lua actual" "No connected monitors detected; keeping existing local/monitors.local.lua and local/workspaces.local.lua")"
         return 0
     fi
 
@@ -395,10 +395,10 @@ _configure_hypr_monitors_and_workspaces() {
 
     local count="${#mons[@]}"
     if [[ "$count" -eq 0 ]]; then
-        log_warn "Lista de monitores vacía; se conserva configuración actual"
+        log_warn "$(_m "Lista de monitores vacía; se conserva configuración actual" "Empty monitor list; keeping existing configuration")"
         return 0
     fi
-    log_info "Monitores detectados vía '${DETECTED_MON_BACKEND:-desconocido}': $count"
+    log_info "$(_m "Monitores detectados vía '${DETECTED_MON_BACKEND:-desconocido}': $count" "Detected monitors via '${DETECTED_MON_BACKEND:-unknown}': $count")"
 
     local primary_count=0
     local primary_idx=0
@@ -417,14 +417,14 @@ _configure_hypr_monitors_and_workspaces() {
     elif [[ "$count" -gt 1 && "$primary_count" -ne 1 ]]; then
         primary_idx=0
         if [[ "$AUTO_YES" -eq 0 && "${TUI_ACTIVE:-0}" -eq 0 && -t 0 ]]; then
-            printf "  Se detectaron %d monitores sin primario único:\n" "$count"
+            printf "  %s\n" "$(_m "Se detectaron $count monitores sin primario único:" "Detected $count monitors with no unique primary:")"
             for ((i = 0; i < count; i++)); do
                 local _n _w _h _hz _sc _x _y _pri
                 IFS=$'\t' read -r _n _w _h _hz _sc _x _y _pri <<<"${mons[$i]}"
                 printf "    %d) %s (%sx%s@%s, pos %sx%s, scale %s)\n" "$((i + 1))" "$_n" "$_w" "$_h" "$_hz" "$_x" "$_y" "$_sc"
             done
             local choice=""
-            read -r -p "  Seleccioná el monitor principal [1-$count] (default 1): " choice || true
+            read -r -p "  $(_m "Seleccioná el monitor principal [1-$count] (default 1):" "Select primary monitor [1-$count] (default 1):") " choice || true
             if [[ "$choice" =~ ^[0-9]+$ ]] && [[ "$choice" -ge 1 && "$choice" -le "$count" ]]; then
                 primary_idx=$((choice - 1))
             fi
@@ -487,7 +487,7 @@ _configure_hypr_monitors_and_workspaces() {
     mkdir -p "$hypr_dir/local"
     _backup_and_replace_lua "$tmp_mon" "$hypr_dir/local/monitors.local.lua"
     _backup_and_replace_lua "$tmp_ws"  "$hypr_dir/local/workspaces.local.lua"
-    log_ok "Generado $hypr_dir/local/monitors.local.lua y $hypr_dir/local/workspaces.local.lua ($count monitor(es))"
+    log_ok "$(_m "Generado $hypr_dir/local/monitors.local.lua y $hypr_dir/local/workspaces.local.lua ($count monitor(es))" "Generated $hypr_dir/local/monitors.local.lua and $hypr_dir/local/workspaces.local.lua ($count monitor(s))")"
 }
 
 _reorder_layouts_active_first() {
@@ -790,14 +790,14 @@ _detect_keyboard_layout() {
 }
 
 _configure_hypr_input_layout() {
-    log_step "Detectando distribución de teclado para Hyprland"
+    log_step "$(_m "Detectando distribución de teclado para Hyprland" "Detecting keyboard layout for Hyprland")"
     local hypr_dir="$XDG_CONFIG_HOME/hypr"
     local input_base="$hypr_dir/defaults/input.lua"
     [[ -f "$input_base" ]] || input_base="$hypr_dir/input.lua"
     local input_lua="$hypr_dir/local/input.local.lua"
     if [[ ! -f "$input_lua" ]]; then
         if [[ ! -f "$input_base" ]]; then
-            log_warn "No se encontró $input_base; omitiendo actualización de teclado"
+            log_warn "$(_m "No se encontró $input_base; omitiendo actualización de teclado" "$input_base not found; skipping keyboard update")"
             return 0
         fi
         mkdir -p "$hypr_dir/local"
@@ -811,12 +811,12 @@ _configure_hypr_input_layout() {
     detected="$(<"$tmp_kbd")"
     rm -f "$tmp_kbd"
     if [[ -z "$detected" ]]; then
-        log_warn "No se pudo detectar distribución de teclado; se conserva $input_lua sin cambios"
+        log_warn "$(_m "No se pudo detectar distribución de teclado; se conserva $input_lua sin cambios" "Could not detect keyboard layout; keeping $input_lua unchanged")"
         return 0
     fi
     IFS='|' read -r lay var <<<"$detected"
     if [[ -z "$lay" ]]; then
-        log_warn "Layout de teclado vacío; se conserva $input_lua sin cambios"
+        log_warn "$(_m "Layout de teclado vacío; se conserva $input_lua sin cambios" "Empty keyboard layout; keeping $input_lua unchanged")"
         return 0
     fi
 
@@ -824,7 +824,7 @@ _configure_hypr_input_layout() {
     cur_lay="$(awk -F'"' '/^[[:space:]]*kb_layout[[:space:]]*=/ { print $2; exit }' "$input_lua")"
     cur_var="$(awk -F'"' '/^[[:space:]]*kb_variant[[:space:]]*=/ { print $2; exit }' "$input_lua")"
     if [[ "$cur_lay" == "$lay" && "$cur_var" == "$var" ]]; then
-        log_ok "local/input.local.lua ya coincide con teclado detectado (${DETECTED_KBD_BACKEND}): kb_layout=\"$lay\" kb_variant=\"$var\""
+        log_ok "$(_m "local/input.local.lua ya coincide con teclado detectado (${DETECTED_KBD_BACKEND}): kb_layout=\"$lay\" kb_variant=\"$var\"" "local/input.local.lua already matches detected keyboard (${DETECTED_KBD_BACKEND}): kb_layout=\"$lay\" kb_variant=\"$var\"")"
         return 0
     fi
 
@@ -847,6 +847,6 @@ _configure_hypr_input_layout() {
         { print }
     ' "$input_lua" >"$tmp"
     mv -f "$tmp" "$input_lua"
-    log_ok "Teclado actualizado en local/input.local.lua (${DETECTED_KBD_BACKEND}): kb_layout=\"$lay\" kb_variant=\"$var\""
+    log_ok "$(_m "Teclado actualizado en local/input.local.lua (${DETECTED_KBD_BACKEND}): kb_layout=\"$lay\" kb_variant=\"$var\"" "Keyboard updated in local/input.local.lua (${DETECTED_KBD_BACKEND}): kb_layout=\"$lay\" kb_variant=\"$var\"")"
 }
 

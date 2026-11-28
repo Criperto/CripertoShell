@@ -88,6 +88,7 @@ _tui_prepare_sudo_before_exec() {
 }
 
 _tui_start_exec_surface() {
+    _tui_disable_mouse
     TUI_EXEC_MODE_LABEL="$1"
     TUI_STEP_CURRENT=0
     TUI_STEP_TOTAL="${2:-9}"
@@ -124,78 +125,78 @@ _tui_sim_pause() {
 _tui_sim_install_pipeline() {
     FAIL_COUNT=0
     WARN_COUNT=0
-    log_step "[DRY-RUN] Fase 1: Paquetes (packages.txt)"
+    log_step "$(_m "[DRY-RUN] Fase 1: Paquetes (packages.txt)" "[DRY-RUN] Phase 1: Packages (packages.txt)")"
     if [[ "$SKIP_PKGS" -eq 1 || "${TUI_INSTALL_PKGS:-1}" -eq 0 ]]; then
-        log_info "Simulado: instalación de paquetes omitida por configuración"
+        log_info "$(_m "Simulado: instalación de paquetes omitida por configuración" "Simulated: package installation skipped by configuration")"
     else
         if [[ "${DO_PACMAN_SYU:-1}" -eq 1 ]]; then
-            log_ok "Simulado: actualización previa del sistema (pacman -Syu)"
+            log_ok "$(_m "Simulado: actualización previa del sistema (pacman -Syu)" "Simulated: pre-update full system (pacman -Syu)")"
         else
-            log_info "Simulado: pacman -Syu previo omitido por configuración"
+            log_info "$(_m "Simulado: pacman -Syu previo omitido por configuración" "Simulated: pre-update pacman -Syu skipped by configuration")"
         fi
-        log_info "Simulado: preview → pacman: ${TUI_DIAG_REPO_CNT:-0} | AUR: ${TUI_DIAG_AUR_CNT:-0} | Quickshell: ${QS_PKG_MODE:-bin}"
-        log_ok "Simulado: paquetes sincronizados sin modificar el sistema"
+        log_info "$(_m "Simulado: preview → pacman: ${TUI_DIAG_REPO_CNT:-0} | AUR: ${TUI_DIAG_AUR_CNT:-0} | Quickshell: ${QS_PKG_MODE:-bin}" "Simulated: preview → pacman: ${TUI_DIAG_REPO_CNT:-0} | AUR: ${TUI_DIAG_AUR_CNT:-0} | Quickshell: ${QS_PKG_MODE:-bin}")"
+        log_ok "$(_m "Simulado: paquetes sincronizados sin modificar el sistema" "Simulated: packages synchronized without modifying the system")"
         if [[ "${WITH_GTK4_LIVE_CSS:-0}" -eq 1 ]]; then
-            log_ok "Simulado: [saneaspect] + gtk4-live-css (recarga GTK4 en vivo)"
+            log_ok "$(_m "Simulado: [saneaspect] + gtk4-live-css (recarga GTK4 en vivo)" "Simulated: [saneaspect] + gtk4-live-css (live GTK4 reload)")"
         else
-            log_info "Simulado: gtk4-live-css omitido (se conserva gtk4 oficial)"
+            log_info "$(_m "Simulado: gtk4-live-css omitido (se conserva gtk4 oficial)" "Simulated: gtk4-live-css skipped (keeping official gtk4)")"
         fi
     fi
     if [[ "${TUI_INSTALL_NOTES:-1}" -eq 1 ]]; then
-        log_ok "Simulado: criperto-notes instalada y fijada como app predeterminada (.md, .txt, texto)"
+        log_ok "$(_m "Simulado: criperto-notes instalada y fijada como app predeterminada (.md, .txt, texto)" "Simulated: criperto-notes installed and set as default app (.md, .txt, text)")"
     else
-        log_info "Simulado: criperto-notes omitida"
+        log_info "$(_m "Simulado: criperto-notes omitida" "Simulated: criperto-notes skipped")"
     fi
     _tui_sim_pause
 
-    log_step "[DRY-RUN] Fase 2: Repositorios (CripertoShell & Hyprland-config)"
-    log_ok "Simulado: ~/.config/quickshell/CripertoShell (solo árbol CripertoShell + bin/qs-helper)"
-    log_ok "Simulado: ~/.config/hypr actualizado sin sobrescribir local/*.local.lua"
+    log_step "$(_m "[DRY-RUN] Fase 2: Repositorios (CripertoShell & Hyprland-config)" "[DRY-RUN] Phase 2: Repositories (CripertoShell & Hyprland-config)")"
+    log_ok "$(_m "Simulado: ~/.config/quickshell/CripertoShell (solo árbol CripertoShell + bin/qs-helper)" "Simulated: ~/.config/quickshell/CripertoShell (CripertoShell tree + bin/qs-helper only)")"
+    log_ok "$(_m "Simulado: ~/.config/hypr actualizado sin sobrescribir local/*.local.lua" "Simulated: ~/.config/hypr updated without overwriting local/*.local.lua")"
     _tui_sim_pause
 
-    log_step "[DRY-RUN] Fase 2b: Monitores y distribución de teclado"
-    log_ok "Simulado: local/monitors.local.lua / local/workspaces.local.lua (primario índice ${TUI_PRIMARY_MON_IDX:-0})"
-    log_ok "Simulado: local/input.local.lua alineado con teclado detectado (${TUI_DIAG_KBD:-auto})"
+    log_step "$(_m "[DRY-RUN] Fase 2b: Monitores y distribución de teclado" "[DRY-RUN] Phase 2b: Monitors & keyboard layout")"
+    log_ok "$(_m "Simulado: local/monitors.local.lua / local/workspaces.local.lua (primario índice ${TUI_PRIMARY_MON_IDX:-0})" "Simulated: local/monitors.local.lua / local/workspaces.local.lua (primary index ${TUI_PRIMARY_MON_IDX:-0})")"
+    log_ok "$(_m "Simulado: local/input.local.lua alineado con teclado detectado (${TUI_DIAG_KBD:-auto})" "Simulated: local/input.local.lua aligned with detected keyboard (${TUI_DIAG_KBD:-auto})")"
     _tui_sim_pause
 
-    log_step "[DRY-RUN] Fase 3: Dotfiles y enlaces simbólicos"
-    log_ok "Simulado: backup preventivo en ~/.local/state/criperto-os/"
-    log_ok "Simulado: symlinks de ~/.local/bin y configuraciones base"
+    log_step "$(_m "[DRY-RUN] Fase 3: Dotfiles y enlaces simbólicos" "[DRY-RUN] Phase 3: Dotfiles & symlinks")"
+    log_ok "$(_m "Simulado: backup preventivo en ~/.local/state/criperto-os/" "Simulated: preventive backup in ~/.local/state/criperto-os/")"
+    log_ok "$(_m "Simulado: symlinks de ~/.local/bin y configuraciones base" "Simulated: ~/.local/bin symlinks & base configs")"
     _tui_sim_pause
 
-    log_step "[DRY-RUN] Fase 4: Temas GTK/Qt, fuentes y matugen"
+    log_step "$(_m "[DRY-RUN] Fase 4: Temas GTK/Qt, fuentes y matugen" "[DRY-RUN] Phase 4: GTK/Qt themes, fonts & matugen")"
     if [[ "${NO_WALLPAPER:-0}" -eq 1 ]]; then
-        log_info "Simulado: paleta inicial omitida (--no-wallpaper)"
+        log_info "$(_m "Simulado: paleta inicial omitida (--no-wallpaper)" "Simulated: initial palette skipped (--no-wallpaper)")"
     elif [[ "${DEFAULT_WALLPAPER_ONLY:-0}" -eq 1 ]]; then
-        log_ok "Simulado: matugen aplicado con default-wallpaper.jpg"
+        log_ok "$(_m "Simulado: matugen aplicado con default-wallpaper.jpg" "Simulated: matugen applied using default-wallpaper.jpg")"
     else
-        log_ok "Simulado: matugen aplicado heredando wallpaper del DE"
+        log_ok "$(_m "Simulado: matugen aplicado heredando wallpaper del DE" "Simulated: matugen applied inheriting DE wallpaper")"
     fi
     _tui_sim_pause
 
-    log_step "[DRY-RUN] Fase 5: Post-instalación y servicios"
+    log_step "$(_m "[DRY-RUN] Fase 5: Post-instalación y servicios" "[DRY-RUN] Phase 5: Post-install & services")"
     if [[ "$SKIP_REMBG" -eq 0 && "${TUI_INSTALL_REMBG:-1}" -eq 1 ]]; then
-        log_ok "Simulado: entorno rembg + máscara inicial para wallpaper activo (y en futuros cambios)"
+        log_ok "$(_m "Simulado: entorno rembg + máscara inicial para wallpaper activo (y en futuros cambios)" "Simulated: rembg venv + initial depth mask for active wallpaper (and future changes)")"
     else
-        log_info "Simulado: setup rembg omitido"
+        log_info "$(_m "Simulado: setup rembg omitido" "Simulated: rembg setup skipped")"
     fi
     if [[ "${SKIP_SERVICES:-0}" -eq 1 ]]; then
-        log_info "Simulado: servicios systemd omitidos"
+        log_info "$(_m "Simulado: servicios systemd omitidos" "Simulated: systemd services skipped")"
     else
-        log_ok "Simulado: servicios NetworkManager / bluetooth verificados"
+        log_ok "$(_m "Simulado: servicios NetworkManager / bluetooth verificados" "Simulated: NetworkManager / bluetooth services verified")"
     fi
     _tui_sim_pause
 
-    log_step "[DRY-RUN] Fase 5.5: Capa compartida, /etc/skel y multi-usuario"
+    log_step "$(_m "[DRY-RUN] Fase 5.5: Capa compartida, /etc/skel y multi-usuario" "[DRY-RUN] Phase 5.5: Shared layer, /etc/skel & multi-user")"
     if [[ "${NO_SYSTEM_WIDE:-0}" -eq 1 ]]; then
-        log_info "Simulado: despliegue global /etc/skel omitido"
+        log_info "$(_m "Simulado: despliegue global /etc/skel omitido" "Simulated: system-wide /etc/skel deploy skipped")"
     else
-        log_ok "Simulado: /usr/local/bin y /etc/skel actualizados"
+        log_ok "$(_m "Simulado: /usr/local/bin y /etc/skel actualizados" "Simulated: /usr/local/bin and /etc/skel updated")"
     fi
     _tui_sim_pause
 
-    log_step "[DRY-RUN] Verificación final (simulada)"
-    log_ok "Simulado: binarios, CripertoShell, Hyprland, caché de paleta y 0 symlinks rotos"
+    log_step "$(_m "[DRY-RUN] Verificación final (simulada)" "[DRY-RUN] Final verification (simulated)")"
+    log_ok "$(_m "Simulado: binarios, CripertoShell, Hyprland, caché de paleta y 0 symlinks rotos" "Simulated: binaries, CripertoShell, Hyprland, palette cache & 0 broken symlinks")"
     _tui_sim_pause
     return 0
 }
@@ -203,33 +204,33 @@ _tui_sim_install_pipeline() {
 _tui_sim_uninstall_pipeline() {
     FAIL_COUNT=0
     WARN_COUNT=0
-    log_step "[DRY-RUN] Paso 1: Deteniendo procesos simulados de Quickshell"
-    log_ok "Simulado: sesión viva intacta (no se detuvo ningún proceso)"
+    log_step "$(_m "[DRY-RUN] Paso 1: Deteniendo procesos simulados de Quickshell" "[DRY-RUN] Step 1: Stopping simulated Quickshell processes")"
+    log_ok "$(_m "Simulado: sesión viva intacta (no se detuvo ningún proceso)" "Simulated: live session untouched (no processes killed)")"
     _tui_sim_pause
 
-    log_step "[DRY-RUN] Paso 2: Parche GTK4 y capa global"
+    log_step "$(_m "[DRY-RUN] Paso 2: Parche GTK4 y capa global" "[DRY-RUN] Step 2: GTK4 patch & shared layer")"
     if [[ "${REMOVE_GTK4_LIVE_CSS:-0}" -eq 1 ]]; then
-        log_ok "Simulado: revertiría gtk4-live-css → gtk4 oficial (paquetes conservados)"
+        log_ok "$(_m "Simulado: revertiría gtk4-live-css → gtk4 oficial (paquetes conservados)" "Simulated: would revert gtk4-live-css → official gtk4 (packages kept)")"
     else
-        log_info "Simulado: gtk4-live-css conservado"
+        log_info "$(_m "Simulado: gtk4-live-css conservado" "Simulated: gtk4-live-css kept")"
     fi
     if [[ "${TUI_UNINSTALL_OTHER_USERS:-1}" -eq 1 ]]; then
-        log_ok "Simulado: limpieza de /etc/skel y otros usuarios locales"
+        log_ok "$(_m "Simulado: limpieza de /etc/skel y otros usuarios locales" "Simulated: cleanup of /etc/skel and other local users")"
         if [[ "${TUI_INSTALL_NOTES:-1}" -eq 1 ]]; then
-            log_ok "Simulado: criperto-notes instalada y fijada como app predeterminada (.md, .txt, texto)"
+            log_ok "$(_m "Simulado: criperto-notes instalada y fijada como app predeterminada (.md, .txt, texto)" "Simulated: criperto-notes installed and set as default app (.md, .txt, text)")"
         else
-            log_info "Simulado: criperto-notes omitida"
+            log_info "$(_m "Simulado: criperto-notes omitida" "Simulated: criperto-notes skipped")"
         fi
         _verify_critical_packages_sim 2>/dev/null || true
     fi
     _tui_sim_pause
 
-    log_step "[DRY-RUN] Paso 3: Restauración de backups en \$HOME"
-    log_ok "Simulado: restauraría dotfiles previos y removería CripertoShell/caché/rembg"
+    log_step "$(_m "[DRY-RUN] Paso 3: Restauración de backups en \$HOME" "[DRY-RUN] Step 3: Restoring backups in \$HOME")"
+    log_ok "$(_m "Simulado: restauraría dotfiles previos y removería CripertoShell/caché/rembg" "Simulated: would restore prior dotfiles and remove CripertoShell/cache/rembg")"
     _tui_sim_pause
 
-    log_step "[DRY-RUN] Paso 4: Finalización"
-    log_ok "Simulado: desinstalación completada sin tocar el disco (paquetes conservados)"
+    log_step "$(_m "[DRY-RUN] Paso 4: Finalización" "[DRY-RUN] Step 4: Finishing")"
+    log_ok "$(_m "Simulado: desinstalación completada sin tocar el disco (paquetes conservados)" "Simulated: uninstall finished with no disk changes (packages kept)")"
     _tui_sim_pause
     return 0
 }
@@ -292,6 +293,7 @@ _tui_entry() {
     _tui_detect_lang
     _tui_init_i18n
     _tui_init_colors
+    _tui_detect_mouse_support
     _tui_sync_term_size
 
     _register_cleanup_traps

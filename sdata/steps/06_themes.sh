@@ -6,7 +6,7 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
 fi
 
 phase_themes() {
-    log_step "Fase 4: Instalación de temas CripertoGTK / CripertoBridge y paleta inicial"
+    log_step "$(_m "Fase 4: Instalación de temas CripertoGTK / CripertoBridge y paleta inicial" "Phase 4: Installing CripertoGTK / CripertoBridge themes & initial palette")"
     local qs_dir="$XDG_CONFIG_HOME/quickshell/CripertoShell"
     local themes_src="$qs_dir/scripts/theme/gtk"
     local themes_dst="$XDG_DATA_HOME/themes"
@@ -17,9 +17,9 @@ phase_themes() {
             rm -rf "$themes_dst/$theme"
             cp -a "$themes_src/$theme" "$themes_dst/$theme"
             find "$themes_dst/$theme" -name 'assets' -type d -exec sh -c 'rm -f "$1/assets"' _ {} \;
-            log_ok "Tema copiado como archivos reales: $themes_dst/$theme"
+            log_ok "$(_m "Tema copiado como archivos reales:" "Theme copied as real files:") $themes_dst/$theme"
         else
-            log_warn "No se encontró fuente de tema: $themes_src/$theme"
+            log_warn "$(_m "No se encontró fuente de tema:" "Theme source not found:") $themes_src/$theme"
         fi
     done
 

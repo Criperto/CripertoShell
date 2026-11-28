@@ -67,7 +67,7 @@ _tui_modal_non_arch() {
         _tui_read_key; key="$_TUI_KEY"
         case "$key" in
             RESIZE) ;;
-            ENTER|SPACE|ESC|CHAR:q|CHAR:Q|QUIT) return 0 ;;
+            ENTER|SPACE|ESC|CHAR:q|CHAR:Q|QUIT|MOUSE_LEFT) return 0 ;;
         esac
     done
 }
@@ -146,8 +146,14 @@ _tui_modal_gtk4_info() {
         case "$key" in
             RESIZE) ;;
             ESC|ENTER|SPACE|CHAR:q|CHAR:Q) return 0 ;;
-            UP|CHAR:k) [[ "$scroll" -gt 0 ]] && scroll=$((scroll - 1)) ;;
-            DOWN|CHAR:j) [[ "$readme_loaded" -eq 1 && $((scroll + max_body)) -lt "${#readme_lines[@]}" ]] && scroll=$((scroll + 1)) ;;
+            MOUSE_LEFT)
+                # Click en footer o fuera del modal lo cierra
+                if (( _TUI_MOUSE_Y >= TUI_ROWS - 1 || _TUI_MOUSE_Y < 2 || _TUI_MOUSE_Y > r || _TUI_MOUSE_X < left || _TUI_MOUSE_X >= left + bw )); then
+                    return 0
+                fi
+                ;;
+            UP|CHAR:k|WHEEL_UP) [[ "$scroll" -gt 0 ]] && scroll=$((scroll - 1)) ;;
+            DOWN|CHAR:j|WHEEL_DOWN) [[ "$readme_loaded" -eq 1 && $((scroll + max_body)) -lt "${#readme_lines[@]}" ]] && scroll=$((scroll + 1)) ;;
             PGUP) scroll=$((scroll > max_body ? scroll - max_body : 0)) ;;
             PGDN)
                 if [[ "$readme_loaded" -eq 1 ]]; then
@@ -249,6 +255,7 @@ _tui_modal_issues() {
         (( max_scroll < 0 )) && max_scroll=0
         (( scroll > max_scroll )) && scroll=$max_scroll
 
+        local list_start_row="$r"
         local i
         for ((i = 0; i < list_rows; i++)); do
             local idx=$((scroll + i))
@@ -318,12 +325,22 @@ _tui_modal_issues() {
         case "$key" in
             RESIZE) ;;
             ESC|ENTER|SPACE|CHAR:q|CHAR:Q|CHAR:v|CHAR:V) return 0 ;;
-            UP|CHAR:k)   (( sel > 0 )) && sel=$((sel - 1)) ;;
-            DOWN|CHAR:j) (( sel < total - 1 )) && sel=$((sel + 1)) ;;
+            UP|CHAR:k|WHEEL_UP)   (( sel > 0 )) && sel=$((sel - 1)) ;;
+            DOWN|CHAR:j|WHEEL_DOWN) (( sel < total - 1 )) && sel=$((sel + 1)) ;;
             PGUP)        sel=$(( sel > list_rows ? sel - list_rows : 0 )) ;;
             PGDN)        sel=$(( sel + list_rows < total ? sel + list_rows : total - 1 )) ;;
             HOME)        sel=0 ;;
             END)         sel=$((total - 1)) ;;
+            MOUSE_LEFT)
+                if (( _TUI_MOUSE_Y >= list_start_row && _TUI_MOUSE_Y < list_start_row + list_rows && _TUI_MOUSE_X >= left && _TUI_MOUSE_X < left + bw )); then
+                    local clicked_idx=$(( scroll + _TUI_MOUSE_Y - list_start_row ))
+                    if (( clicked_idx >= 0 && clicked_idx < total )); then
+                        sel="$clicked_idx"
+                    fi
+                elif (( _TUI_MOUSE_Y >= TUI_ROWS - 1 || _TUI_MOUSE_Y < 2 || _TUI_MOUSE_Y > r || _TUI_MOUSE_X < left || _TUI_MOUSE_X >= left + bw )); then
+                    return 0
+                fi
+                ;;
         esac
     done
 }

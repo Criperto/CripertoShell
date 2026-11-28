@@ -17,6 +17,11 @@ _TUI_HEADER_TITLE=""
 TUI_COLS=80
 TUI_ROWS=24
 TUI_COLOR_TIER="256"
+TUI_MOUSE="${TUI_MOUSE:-auto}"
+TUI_MOUSE_ENABLED=0
+_TUI_MOUSE_ACTIVE=0
+_TUI_MOUSE_X=0
+_TUI_MOUSE_Y=0
 
 TC_BG=""
 TC_SURF=""
@@ -117,6 +122,85 @@ _tui_supports_decstbm() {
     [[ "$TUI_ROWS" -ge 20 && "$TUI_COLS" -ge 76 ]]
 }
 
+_tui_detect_mouse_support() {
+    TUI_MOUSE_ENABLED=0
+    case "${TUI_MOUSE:-auto}" in
+        0|false|no|off) return 0 ;;
+        1|true|yes|on)
+            [[ -t 0 && -t 1 ]] && TUI_MOUSE_ENABLED=1
+            return 0
+            ;;
+    esac
+
+    [[ -t 0 && -t 1 ]] || return 0
+    # Solo habilitar mouse en sesión gráfica (Wayland/X11), nunca en TTY puro ni dumb
+    [[ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]] || return 0
+    [[ "${XDG_SESSION_TYPE:-}" == "tty" ]] && return 0
+
+    local tm="${TERM:-}"
+    case "$tm" in
+        ""|dumb|linux|vt*|cons*|ansi) return 0 ;;
+        rxvt*) return 0 ;;
+    esac
+
+    # GNU screen no garantiza SGR 1006 confiable
+    [[ -n "${STY:-}" ]] && return 0
+
+    # Dentro de tmux, habilitar solo si tmux ya tiene mouse activado
+    if [[ -n "${TMUX:-}" ]]; then
+        if command -v tmux >/dev/null 2>&1 && [[ "$(tmux show-options -gv mouse 2>/dev/null || true)" == "on" ]]; then
+            TUI_MOUSE_ENABLED=1
+        fi
+        return 0
+    fi
+
+    # Terminales gráficas con soporte SGR 1006 (?1000h + ?1006h) verificado
+    if [[ -n "${KITTY_WINDOW_ID:-}${GHOSTTY_RESOURCES_DIR:-}${ALACRITTY_WINDOW_ID:-}${ALACRITTY_SOCKET:-}${WEZTERM_EXECUTABLE:-}${WEZTERM_PANE:-}${KONSOLE_VERSION:-}${KONSOLE_DBUS_WINDOW:-}${GNOME_TERMINAL_SCREEN:-}${WT_SESSION:-}${XTERM_VERSION:-}" ]]; then
+        TUI_MOUSE_ENABLED=1
+        return 0
+    fi
+    if [[ "${VTE_VERSION:-0}" =~ ^[0-9]+$ ]] && [[ "${VTE_VERSION:-0}" -ge 3600 ]]; then
+        TUI_MOUSE_ENABLED=1
+        return 0
+    fi
+    case "${TERM_PROGRAM:-}" in
+        konsole|WezTerm|vscode|foot|ghostty|Alacritty|kitty|ptyxis|gnome-terminal|xfce4-terminal|rio|Tabby|WarpTerminal)
+            TUI_MOUSE_ENABLED=1
+            return 0
+            ;;
+    esac
+    case "$tm" in
+        xterm-kitty|xterm-ghostty|foot|foot-*|alacritty|alacritty-*|wezterm|wezterm-*|konsole*)
+            TUI_MOUSE_ENABLED=1
+            return 0
+            ;;
+        xterm-256color|xterm-direct)
+            # En DEs gráficos (KDE, GNOME, Hyprland, XFCE, Sway, etc.) la mayoría de emuladores modernos exportan xterm-256color y soportan SGR 1006
+            local de="${XDG_CURRENT_DESKTOP:-${DESKTOP_SESSION:-}}"
+            case "${de,,}" in
+                *kde*|*plasma*|*gnome*|*hyprland*|*sway*|*xfce*|*cinnamon*|*mate*|*lxqt*|*cosmic*|*niri*|*river*|*budgie*)
+                    TUI_MOUSE_ENABLED=1
+                    return 0
+                    ;;
+            esac
+            ;;
+    esac
+}
+
+_tui_enable_mouse() {
+    if [[ "${TUI_MOUSE_ENABLED:-0}" -eq 1 && "${_TUI_MOUSE_ACTIVE:-0}" -eq 0 && -t 1 ]]; then
+        printf '\033[?1000h\033[?1006h'
+        _TUI_MOUSE_ACTIVE=1
+    fi
+}
+
+_tui_disable_mouse() {
+    if [[ "${_TUI_MOUSE_ACTIVE:-0}" -eq 1 && -t 1 ]]; then
+        printf '\033[?1006l\033[?1000l'
+        _TUI_MOUSE_ACTIVE=0
+    fi
+}
+
 _tui_enter_alt_screen() {
     if [[ -z "$_TUI_ORIG_STTY" ]]; then
         _TUI_ORIG_STTY="$(stty -g 2>/dev/null || true)"
@@ -129,9 +213,11 @@ _tui_enter_alt_screen() {
         printf '\033[?1049h\033[?25l'
         _TUI_ALT_ACTIVE=1
     fi
+    _tui_enable_mouse
 }
 
 _tui_leave_alt_screen() {
+    _tui_disable_mouse
     if [[ "${_TUI_IN_SYNC:-0}" -eq 1 ]]; then
         printf '\033[?2026l'
         _TUI_IN_SYNC=0
@@ -210,16 +296,50 @@ _tui_read_key() {
         fi
         if [[ "$k2" == "[" || "$k2" == "O" ]]; then
             IFS= read -rsn1 -t 0.04 k3 || true
-            case "$k3" in
-                A) _TUI_KEY="UP" ;;
-                B) _TUI_KEY="DOWN" ;;
-                C) _TUI_KEY="RIGHT" ;;
-                D) _TUI_KEY="LEFT" ;;
-                H) _TUI_KEY="HOME" ;;
-                F) _TUI_KEY="END" ;;
-                5) IFS= read -rsn1 -t 0.04 k4 || true; _TUI_KEY="PGUP" ;;
-                6) IFS= read -rsn1 -t 0.04 k4 || true; _TUI_KEY="PGDN" ;;
-                *) _TUI_KEY="ESC" ;;
+            if [[ "$k2" == "[" && "$k3" == "<" ]]; then
+                local seq="" mc="" mlen=0
+                while (( mlen < 24 )); do
+                    IFS= read -rsn1 -t 0.04 mc || break
+                    mlen=$((mlen + 1))
+                    if [[ "$mc" == "M" || "$mc" == "m" ]]; then
+                        break
+                    fi
+                    seq+="$mc"
+                done
+                if [[ "$mc" == "M" && "$seq" =~ ^([0-9]+)\;([0-9]+)\;([0-9]+)$ ]]; then
+                    local mb="${BASH_REMATCH[1]}"
+                    _TUI_MOUSE_X="${BASH_REMATCH[2]}"
+                    _TUI_MOUSE_Y="${BASH_REMATCH[3]}"
+                    if [[ "$mb" -eq 0 ]]; then
+                        _TUI_KEY="MOUSE_LEFT"
+                    elif [[ "$mb" -eq 64 ]]; then
+                        _TUI_KEY="WHEEL_UP"
+                    elif [[ "$mb" -eq 65 ]]; then
+                        _TUI_KEY="WHEEL_DOWN"
+                    else
+                        _TUI_KEY="NONE"
+                    fi
+                else
+                    _TUI_KEY="NONE"
+                fi
+                return 0
+            fi
+            local csi="$k3" ch="" clen=0
+            while [[ -n "$csi" && "$csi" != *[A-Za-z~] && "$clen" -lt 12 ]]; do
+                IFS= read -rsn1 -t 0.04 ch || break
+                clen=$((clen + 1))
+                csi+="$ch"
+            done
+            case "$csi" in
+                A|*"A") _TUI_KEY="UP" ;;
+                B|*"B") _TUI_KEY="DOWN" ;;
+                C|*"C") _TUI_KEY="RIGHT" ;;
+                D|*"D") _TUI_KEY="LEFT" ;;
+                H|*"H"|1~|7~) _TUI_KEY="HOME" ;;
+                F|*"F"|4~|8~) _TUI_KEY="END" ;;
+                5~) _TUI_KEY="PGUP" ;;
+                6~) _TUI_KEY="PGDN" ;;
+                *)  _TUI_KEY="ESC" ;;
             esac
         else
             _TUI_KEY="ESC"
@@ -326,10 +446,21 @@ _tui_draw_topbar() {
     printf '%s%s└%s┘%s' "$TC_SURF" "$TC_BORDER" "$(_tui_repeat '─' $((bw - 2)))" "$TC_RST"
 }
 
+_tui_topbar_lang_hit() {
+    local bw="$1" left="$2" top="${3:-2}"
+    (( _TUI_MOUSE_Y == top + 1 && _TUI_MOUSE_X >= left + bw - 14 && _TUI_MOUSE_X <= left + bw - 1 ))
+}
+
 _tui_draw_footer_bar() {
     local bw="$1" left="$2" text="$3"
     local row=$((TUI_ROWS - 1))
     local inner=$((bw - 2))
+    if [[ "${TUI_MOUSE_ENABLED:-0}" -eq 1 ]]; then
+        local mtag="  [Click]"
+        if (( ${#text} + ${#mtag} <= inner )); then
+            text+="$mtag"
+        fi
+    fi
     local txt="$(_tui_trunc "$text" "$inner")"
     local pad=$((inner - ${#txt}))
     [[ "$pad" -lt 0 ]] && pad=0

@@ -8,7 +8,7 @@ fi
 _configure_user_audio_services() {
     command -v systemctl >/dev/null 2>&1 || return 0
     if ! systemctl --user show-environment >/dev/null 2>&1; then
-        log_info "Bus systemd de usuario no activo; sockets PipeWire se activarán al iniciar sesión"
+        log_info "$(_m "Bus systemd de usuario no activo; sockets PipeWire se activarán al iniciar sesión" "User systemd bus inactive; PipeWire sockets will activate on login")"
         return 0
     fi
 
@@ -19,13 +19,13 @@ _configure_user_audio_services() {
         fi
         if systemctl --user is-enabled --quiet "$svc" 2>/dev/null \
             && systemctl --user is-active --quiet "$svc" 2>/dev/null; then
-            log_ok "Servicio de usuario activo (autoskip): $svc"
+            log_ok "$(_m "Servicio de usuario activo (autoskip):" "User service active (autoskip):") $svc"
             continue
         fi
         if systemctl --user enable --now "$svc" >/dev/null 2>&1; then
-            log_ok "Servicio de usuario habilitado: $svc"
+            log_ok "$(_m "Servicio de usuario habilitado:" "User service enabled:") $svc"
         else
-            log_warn "No se pudo habilitar servicio de usuario: $svc"
+            log_warn "$(_m "No se pudo habilitar servicio de usuario:" "Could not enable user service:") $svc"
         fi
     done
 }
@@ -45,49 +45,49 @@ _ensure_user_hw_groups() {
     done
 
     if [[ "${#missing[@]}" -eq 0 ]]; then
-        log_ok "Grupos de hardware ya asignados para '$cur_user' (video, input)"
+        log_ok "$(_m "Grupos de hardware ya asignados para '$cur_user' (video, input)" "Hardware groups already assigned for '$cur_user' (video, input)")"
         return 0
     fi
 
     local missing_csv
     missing_csv="$(IFS=,; echo "${missing[*]}")"
     if _sudo usermod -aG "$missing_csv" "$cur_user"; then
-        log_ok "Usuario '$cur_user' añadido a grupos: $missing_csv (efectivo al reiniciar sesión)"
+        log_ok "$(_m "Usuario '$cur_user' añadido a grupos: $missing_csv (efectivo al reiniciar sesión)" "User '$cur_user' added to groups: $missing_csv (effective after re-login)")"
     else
-        log_warn "No se pudo añadir '$cur_user' a grupos $missing_csv"
+        log_warn "$(_m "No se pudo añadir '$cur_user' a grupos $missing_csv" "Could not add '$cur_user' to groups $missing_csv")"
     fi
 }
 
 _configure_systemd_services() {
     if [[ "$SKIP_SERVICES" -eq 1 ]]; then
-        log_info "Configuración de servicios systemd omitida (--skip-services)"
+        log_info "$(_m "Configuración de servicios systemd omitida (--skip-services)" "Systemd service configuration skipped (--skip-services)")"
         return 0
     fi
     if ! command -v systemctl >/dev/null 2>&1; then
-        log_warn "systemctl no disponible; omitiendo configuración de servicios"
+        log_warn "$(_m "systemctl no disponible; omitiendo configuración de servicios" "systemctl unavailable; skipping service configuration")"
         return 0
     fi
 
     local svc
     for svc in NetworkManager bluetooth power-profiles-daemon; do
         if ! systemctl cat "${svc}.service" >/dev/null 2>&1; then
-            log_warn "Servicio no instalado, omitiendo: ${svc}.service"
+            log_warn "$(_m "Servicio no instalado, omitiendo:" "Service not installed, skipping:") ${svc}.service"
             continue
         fi
 
         if systemctl is-enabled --quiet "${svc}.service" 2>/dev/null \
             && systemctl is-active --quiet "${svc}.service" 2>/dev/null; then
-            log_ok "Servicio ya habilitado y activo (autoskip): ${svc}.service"
+            log_ok "$(_m "Servicio ya habilitado y activo (autoskip):" "Service already enabled and active (autoskip):") ${svc}.service"
             continue
         fi
 
-        log_info "Habilitando e iniciando servicio systemd: ${svc}.service..."
+        log_info "$(_m "Habilitando e iniciando servicio systemd:" "Enabling and starting systemd service:") ${svc}.service..."
         local -a ctl_args=(enable)
         [[ -d /run/systemd/system ]] && ctl_args+=(--now)
         if _sudo systemctl "${ctl_args[@]}" "${svc}.service"; then
-            log_ok "Servicio habilitado: ${svc}.service"
+            log_ok "$(_m "Servicio habilitado:" "Service enabled:") ${svc}.service"
         else
-            log_warn "No se pudo habilitar ${svc}.service"
+            log_warn "$(_m "No se pudo habilitar" "Could not enable") ${svc}.service"
         fi
     done
 
@@ -95,14 +95,14 @@ _configure_systemd_services() {
 }
 
 phase_post() {
-    log_step "Fase 5: Post-instalación y servicios del sistema"
+    log_step "$(_m "Fase 5: Post-instalación y servicios del sistema" "Phase 5: Post-install & system services")"
     if command -v xdg-user-dirs-update >/dev/null 2>&1; then
         xdg-user-dirs-update || true
-        log_ok "xdg-user-dirs-update ejecutado"
+        log_ok "$(_m "xdg-user-dirs-update ejecutado" "xdg-user-dirs-update completed")"
     fi
     if command -v fc-cache >/dev/null 2>&1; then
         fc-cache -f >/dev/null 2>&1 || true
-        log_ok "Caché de fuentes reconstruido"
+        log_ok "$(_m "Caché de fuentes reconstruido" "Font cache rebuilt")"
     fi
 
     _ensure_user_hw_groups

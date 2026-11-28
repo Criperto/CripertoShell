@@ -269,7 +269,7 @@ _write_marker
 EOF
     _sys_exec "$SYS_LOCAL_BIN" install -Dm755 "$tmp_script" "$SYS_LOCAL_BIN/criperto-user-init"
     rm -f "$tmp_script"
-    log_ok "Instalado $SYS_LOCAL_BIN/criperto-user-init"
+    log_ok "$(_m "Instalado" "Installed") $SYS_LOCAL_BIN/criperto-user-init"
 }
 
 _install_system_layer() {
@@ -284,9 +284,9 @@ _install_system_layer() {
 
     if [[ -x "$helper_src" ]]; then
         _sys_exec "$SYS_LOCAL_BIN" install -Dm755 "$(realpath -m "$helper_src")" "$SYS_LOCAL_BIN/qs-helper"
-        log_ok "Instalado $SYS_LOCAL_BIN/qs-helper"
+        log_ok "$(_m "Instalado" "Installed") $SYS_LOCAL_BIN/qs-helper"
     else
-        log_warn "No se encontró binario compilado qs-helper para instalar en $SYS_LOCAL_BIN"
+        log_warn "$(_m "No se encontró binario compilado qs-helper para instalar en $SYS_LOCAL_BIN" "Compiled qs-helper binary not found to install in $SYS_LOCAL_BIN")"
     fi
 
     if [[ -d "$qs_dir/scripts/cli" ]]; then
@@ -295,7 +295,7 @@ _install_system_layer() {
             [[ -f "$src_cli" && -x "$src_cli" ]] || continue
             script_name="$(basename "$src_cli")"
             _sys_exec "$SYS_LOCAL_BIN" install -Dm755 "$src_cli" "$SYS_LOCAL_BIN/$script_name"
-            log_ok "Instalado $SYS_LOCAL_BIN/$script_name"
+            log_ok "$(_m "Instalado" "Installed") $SYS_LOCAL_BIN/$script_name"
         done
     fi
 
@@ -305,7 +305,7 @@ _install_system_layer() {
     [[ -f "$default_wp" ]] || default_wp="$ASSETS_DIR/default-wallpaper.jpg"
     if [[ -f "$default_wp" ]]; then
         _sys_exec "$SYS_WALL_DIR" install -Dm644 "$default_wp" "$SYS_WALL_DIR/default-wallpaper.jpg"
-        log_ok "Wallpaper global instalado en $SYS_WALL_DIR/default-wallpaper.jpg"
+        log_ok "$(_m "Wallpaper global instalado en $SYS_WALL_DIR/default-wallpaper.jpg" "System-wide wallpaper installed at $SYS_WALL_DIR/default-wallpaper.jpg")"
     fi
 }
 
@@ -506,7 +506,7 @@ _install_etc_skel() {
     else
         _deploy_criperto_tree_to_target "$stage_dir" "$SKEL_DIR" "0" "0"
     fi
-    log_ok "Plantilla /etc/skel actualizada en $SKEL_DIR (para nuevos usuarios)"
+    log_ok "$(_m "Plantilla /etc/skel actualizada en $SKEL_DIR (para nuevos usuarios)" "/etc/skel template updated at $SKEL_DIR (for new users)")"
 }
 
 _deploy_to_existing_users() {
@@ -533,16 +533,16 @@ _deploy_to_existing_users() {
     done < "$passwd_file"
 
     if [[ "${#target_entries[@]}" -eq 0 ]]; then
-        log_info "No se detectaron otros usuarios locales para desplegar"
+        log_info "$(_m "No se detectaron otros usuarios locales para desplegar" "No other local users detected for deployment")"
         return 0
     fi
 
-    printf "  Usuarios locales adicionales detectados: %s\n" "${target_names[*]}"
+    printf "  %s %s\n" "$(_m "Usuarios locales adicionales detectados:" "Additional local users detected:")" "${target_names[*]}"
     if [[ "${TUI_DEPLOY_EXISTING_USERS:-}" == "0" ]]; then
-        log_info "Despliegue a usuarios existentes omitido por elección"
+        log_info "$(_m "Despliegue a usuarios existentes omitido por elección" "Deployment to existing users skipped by choice")"
         return 0
-    elif [[ "${TUI_DEPLOY_EXISTING_USERS:-}" != "1" ]] && ! confirm "¿Desplegar configuración CripertoOS a estos usuarios existentes también?" "Y"; then
-        log_info "Despliegue a usuarios existentes omitido por elección"
+    elif [[ "${TUI_DEPLOY_EXISTING_USERS:-}" != "1" ]] && ! confirm "$(_m "¿Desplegar configuración CripertoOS a estos usuarios existentes también?" "Deploy CripertoOS configuration to these existing users as well?")" "Y"; then
+        log_info "$(_m "Despliegue a usuarios existentes omitido por elección" "Deployment to existing users skipped by choice")"
         return 0
     fi
 
@@ -563,7 +563,7 @@ _deploy_to_existing_users() {
 
         local u_wp=""
         u_wp="$(_detect_de_wallpaper "$u_home" "$u_name" 0 || true)"
-        [[ -n "$u_wp" ]] && log_info "Wallpaper heredado para '$u_name': $u_wp"
+        [[ -n "$u_wp" ]] && log_info "$(_m "Wallpaper heredado para '$u_name':" "Inherited wallpaper for '$u_name':") $u_wp"
 
         if [[ "${SKIP_PRIV_RUNUSER:-0}" -ne 1 ]] && [[ "$EUID" -eq 0 || -n "$PRIV_MODE" ]]; then
             _sys_exec "$u_home" runuser -u "$u_name" -- env \
@@ -591,7 +591,7 @@ _deploy_to_existing_users() {
         fi
 
         _mark_user_initialized "$u_home" "$u_uid" "$u_gid"
-        log_ok "Usuario '$u_name' preparado ($u_home)"
+        log_ok "$(_m "Usuario '$u_name' preparado ($u_home)" "User '$u_name' prepared ($u_home)")"
     done
 }
 
@@ -599,11 +599,11 @@ phase_system_multiuser() {
     _mark_user_initialized "$HOME"
 
     if [[ "$NO_SYSTEM_WIDE" -eq 1 ]]; then
-        log_info "Despliegue global /etc/skel y multi-usuario omitido (--no-system-wide)"
+        log_info "$(_m "Despliegue global /etc/skel y multi-usuario omitido (--no-system-wide)" "System-wide /etc/skel and multi-user deploy skipped (--no-system-wide)")"
         return 0
     fi
 
-    log_step "Fase 5.5: Capa compartida ($SYS_LOCAL_BIN), $SKEL_DIR y multi-usuario"
+    log_step "$(_m "Fase 5.5: Capa compartida ($SYS_LOCAL_BIN), $SKEL_DIR y multi-usuario" "Phase 5.5: Shared layer ($SYS_LOCAL_BIN), $SKEL_DIR & multi-user")"
     _install_system_layer
 
     local stage_dir

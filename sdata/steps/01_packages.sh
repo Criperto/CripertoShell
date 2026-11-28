@@ -66,11 +66,11 @@ _ensure_pacman_ignorepkg() {
     local pkg="$1"
     local conf="${2:-${PACMAN_CONF:-/etc/pacman.conf}}"
     if [[ ! -f "$conf" ]]; then
-        log_warn "No se encontró $conf; no se pudo configurar IgnorePkg = $pkg"
+        log_warn "$(_m "No se encontró $conf; no se pudo configurar IgnorePkg = $pkg" "$conf not found; could not set IgnorePkg = $pkg")"
         return 0
     fi
     if _pacman_conf_has_ignorepkg "$pkg" "$conf"; then
-        log_info "IgnorePkg en $conf ya incluye '$pkg'"
+        log_info "$(_m "IgnorePkg en $conf ya incluye '$pkg'" "IgnorePkg in $conf already includes '$pkg'")"
         return 0
     fi
     local tmp
@@ -83,7 +83,7 @@ _ensure_pacman_ignorepkg() {
     fi
     rm -f "$tmp"
     _record_system_change "ADDED_IGNORE_${pkg//-/_}" "1"
-    log_ok "Agregado 'IgnorePkg = $pkg' en $conf para evitar sustituciones de CachyOS"
+    log_ok "$(_m "Agregado 'IgnorePkg = $pkg' en $conf para evitar sustituciones de CachyOS" "Added 'IgnorePkg = $pkg' in $conf to prevent CachyOS replacements")"
 }
 
 _pacman_conf_remove_ignorepkg() {
@@ -127,7 +127,7 @@ _pacman_conf_remove_ignorepkg() {
         install -m644 "$tmp" "$conf"
     fi
     rm -f "$tmp"
-    log_ok "Quitado '$pkg' de IgnorePkg en $conf"
+    log_ok "$(_m "Quitado '$pkg' de IgnorePkg en $conf" "Removed '$pkg' from IgnorePkg in $conf")"
 }
 
 _pacman_conf_has_repo() {
@@ -139,11 +139,11 @@ _pacman_conf_has_repo() {
 _ensure_pacman_saneaspect_repo() {
     local conf="${1:-${PACMAN_CONF:-/etc/pacman.conf}}"
     if [[ ! -f "$conf" ]]; then
-        log_fail "No se encontró $conf"
+        log_fail "$(_m "No se encontró $conf" "$conf not found")"
         return 1
     fi
     if _pacman_conf_has_repo "saneaspect" "$conf"; then
-        log_info "Repositorio [saneaspect] ya presente en $conf"
+        log_info "$(_m "Repositorio [saneaspect] ya presente en $conf" "Repository [saneaspect] already present in $conf")"
         return 0
     fi
 
@@ -165,7 +165,7 @@ _ensure_pacman_saneaspect_repo() {
     fi
     rm -f "$tmp"
     _record_system_change "ADDED_SANEASPECT" "1"
-    log_ok "Repositorio [saneaspect] agregado en $conf"
+    log_ok "$(_m "Repositorio [saneaspect] agregado en $conf" "Repository [saneaspect] added to $conf")"
 }
 
 _remove_pacman_saneaspect_repo() {
@@ -195,11 +195,11 @@ _remove_pacman_saneaspect_repo() {
         install -m644 "$tmp" "$conf"
     fi
     rm -f "$tmp"
-    log_ok "Repositorio [saneaspect] removido de $conf"
+    log_ok "$(_m "Repositorio [saneaspect] removido de $conf" "Repository [saneaspect] removed from $conf")"
 }
 
 _show_gtk4_live_css_info() {
-    printf "\n  ${C_BLU}Proyecto:${C_RST} %s\n" "$GTK4_LIVE_CSS_URL"
+    printf "\n  ${C_BLU}%s${C_RST} %s\n" "$(_m "Proyecto:" "Project:")" "$GTK4_LIVE_CSS_URL"
 
     local opened_browser=0
     if [[ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]] && command -v xdg-open >/dev/null 2>&1; then
@@ -210,7 +210,7 @@ _show_gtk4_live_css_info() {
         if [[ -n "$browser_handler" ]]; then
             nohup xdg-open "$GTK4_LIVE_CSS_URL" >/dev/null 2>&1 </dev/null &
             opened_browser=1
-            log_ok "Abriendo repositorio y README en el navegador ($browser_handler)..."
+            log_ok "$(_m "Abriendo repositorio y README en el navegador ($browser_handler)..." "Opening repository & README in browser ($browser_handler)...")"
         fi
     fi
 
@@ -225,7 +225,7 @@ _show_gtk4_live_css_info() {
                 return 0
             fi
         fi
-        log_warn "No hay navegador configurado ni conexión para descargar el README. Abrí manualmente:"
+        log_warn "$(_m "No hay navegador configurado ni conexión para descargar el README. Abrí manualmente:" "No browser configured or network connection to fetch README. Open manually:")"
         printf "  %s\n\n" "$GTK4_LIVE_CSS_URL"
     fi
 }
@@ -234,32 +234,42 @@ _install_gtk4_live_css() {
     local conf="${PACMAN_CONF:-/etc/pacman.conf}"
 
     if pacman -Qq gtk4-live-css >/dev/null 2>&1; then
-        log_ok "gtk4-live-css ya está instalado (recarga en vivo GTK4 activa)"
+        log_ok "$(_m "gtk4-live-css ya está instalado (recarga en vivo GTK4 activa)" "gtk4-live-css is already installed (live GTK4 reload active)")"
         return 0
     fi
 
-    printf "\n${C_BLU}==> Opcional: gtk4-live-css (colores en vivo para Nautilus / apps GTK4)${C_RST}\n"
-    printf "  • Qué hace: en GTK4 normal, apps como Nautilus leen el tema una sola vez al\n"
-    printf "    abrirse. gtk4-live-css reemplaza 'gtk4' con un parche que recarga los colores\n"
-    printf "    al instante cuando cambiás de wallpaper.\n"
-    printf "  • A tener en cuenta: agrega el repo externo [saneaspect] en pacman.conf\n"
-    printf "    (paquete compilado en GitHub Actions sin firma GPG).\n"
-    printf "  • Reversible: volvés al oficial en cualquier momento con 'sudo pacman -S gtk4'.\n"
-    printf "  • Enlace: %s\n" "$GTK4_LIVE_CSS_URL"
+    if [[ "${TUI_LANG:-es}" == "es" ]]; then
+        printf "\n${C_BLU}==> Opcional: gtk4-live-css (colores en vivo para Nautilus / apps GTK4)${C_RST}\n"
+        printf "  • Qué hace: en GTK4 normal, apps como Nautilus leen el tema una sola vez al\n"
+        printf "    abrirse. gtk4-live-css reemplaza 'gtk4' con un parche que recarga los colores\n"
+        printf "    al instante cuando cambiás de wallpaper.\n"
+        printf "  • A tener en cuenta: agrega el repo externo [saneaspect] en pacman.conf\n"
+        printf "    (paquete compilado en GitHub Actions sin firma GPG).\n"
+        printf "  • Reversible: volvés al oficial en cualquier momento con 'sudo pacman -S gtk4'.\n"
+        printf "  • Enlace: %s\n" "$GTK4_LIVE_CSS_URL"
+    else
+        printf "\n${C_BLU}==> Optional: gtk4-live-css (live colors for Nautilus / GTK4 apps)${C_RST}\n"
+        printf "  • What it does: in stock GTK4, apps like Nautilus only read theme colors at launch.\n"
+        printf "    gtk4-live-css replaces 'gtk4' with a patch that reloads colors live on wallpaper change.\n"
+        printf "  • Important: adds external [saneaspect] repo to pacman.conf\n"
+        printf "    (GitHub Actions prebuilt package without GPG signature).\n"
+        printf "  • Reversible: revert to official package anytime with 'sudo pacman -S gtk4'.\n"
+        printf "  • Link: %s\n" "$GTK4_LIVE_CSS_URL"
+    fi
 
     if [[ "$WITH_GTK4_LIVE_CSS" -ne 1 ]]; then
         if [[ "${TUI_SKIP_GTK4_PROMPT:-0}" -eq 1 ]]; then
-            log_info "gtk4-live-css omitido por elección (las apps GTK4 tomarán los colores al reabrirse)"
+            log_info "$(_m "gtk4-live-css omitido por elección (las apps GTK4 tomarán los colores al reabrirse)" "gtk4-live-css skipped by choice (GTK4 apps update colors on relaunch)")"
             return 0
         fi
         if [[ "$AUTO_YES" -eq 1 ]]; then
-            log_info "gtk4-live-css omitido por defecto (pasá --with-gtk4-live-css para instalarlo automático)"
+            log_info "$(_m "gtk4-live-css omitido por defecto (pasá --with-gtk4-live-css para instalarlo automático)" "gtk4-live-css skipped by default (pass --with-gtk4-live-css to install automatically)")"
             return 0
         fi
 
         local ans=""
         while true; do
-            read -r -p "  ¿Instalar gtk4-live-css? [y/N/? para ver README/enlace]: " ans || { ans="n"; break; }
+            read -r -p "  $(_m "¿Instalar gtk4-live-css? [y/N/? para ver README/enlace]:" "Install gtk4-live-css? [y/N/? for README/link]:") " ans || { ans="n"; break; }
             case "${ans,,}" in
                 "?"|"h"|"help")
                     _show_gtk4_live_css_info
@@ -268,11 +278,11 @@ _install_gtk4_live_css() {
                     break
                     ;;
                 ""|n|no)
-                    log_info "gtk4-live-css omitido (las apps GTK4 tomarán los colores al reabrirse)"
+                    log_info "$(_m "gtk4-live-css omitido (las apps GTK4 tomarán los colores al reabrirse)" "gtk4-live-css skipped (GTK4 apps update colors on relaunch)")"
                     return 0
                     ;;
                 *)
-                    printf "  Escribí 'y' (sí), 'n' (no) o '?' para abrir el enlace / README.\n"
+                    printf "  %s\n" "$(_m "Escribí 'y' (sí), 'n' (no) o '?' para abrir el enlace / README." "Type 'y' (yes), 'n' (no), or '?' to open the link / README.")"
                     ;;
             esac
         done
@@ -281,11 +291,11 @@ _install_gtk4_live_css() {
     _init_privilege_escalation || return 1
     _ensure_pacman_saneaspect_repo "$conf" || return 1
 
-    log_info "Sincronizando e instalando gtk4-live-css (reemplaza gtk4)..."
+    log_info "$(_m "Sincronizando e instalando gtk4-live-css (reemplaza gtk4)..." "Syncing and installing gtk4-live-css (replaces gtk4)...")"
     if _sudo pacman -Syu --noconfirm --ask=4 gtk4-live-css; then
-        log_ok "gtk4-live-css instalado correctamente (Nautilus y apps GTK4 recargarán colores en vivo)"
+        log_ok "$(_m "gtk4-live-css instalado correctamente (Nautilus y apps GTK4 recargarán colores en vivo)" "gtk4-live-css installed successfully (Nautilus and GTK4 apps will reload colors live)")"
     else
-        log_warn "No se pudo instalar gtk4-live-css desde [saneaspect]; se mantiene gtk4 estándar"
+        log_warn "$(_m "No se pudo instalar gtk4-live-css desde [saneaspect]; se mantiene gtk4 estándar" "Could not install gtk4-live-css from [saneaspect]; keeping standard gtk4")"
     fi
 }
 
@@ -352,7 +362,7 @@ _fetch_criperto_notes_release() {
 _set_criperto_notes_default_mime() {
     local desk_id="io.github.criperto.notes.desktop"
     if [[ ! -f "/usr/share/applications/$desk_id" && ! -f "$XDG_DATA_HOME/applications/$desk_id" ]]; then
-        log_warn "No se encontró $desk_id para asociar archivos de texto"
+        log_warn "$(_m "No se encontró $desk_id para asociar archivos de texto" "$desk_id not found to associate text files")"
         return 0
     fi
 
@@ -417,24 +427,24 @@ _set_criperto_notes_default_mime() {
             }
         }
     ' "$mime_file" > "$tmp_m" && mv -f "$tmp_m" "$mime_file"
-    log_ok "criperto-notes fijada como predeterminada para .md, .txt y texto plano"
+    log_ok "$(_m "criperto-notes fijada como predeterminada para .md, .txt y texto plano" "criperto-notes set as default app for .md, .txt & plain text")"
 }
 
 _install_criperto_notes() {
     if [[ "${SKIP_NOTES:-0}" -eq 1 || "${TUI_INSTALL_NOTES:-}" == "0" ]]; then
-        log_info "criperto-notes y asociación MIME omitidas por configuración"
+        log_info "$(_m "criperto-notes y asociación MIME omitidas por configuración" "criperto-notes and MIME association skipped by configuration")"
         return 0
     fi
 
     local notes_choice=0
     if [[ "${TUI_INSTALL_NOTES:-}" == "1" ]]; then
         notes_choice=1
-    elif confirm "¿Instalar criperto-notes y configurarla como app predeterminada para .md, .txt y texto?" "Y"; then
+    elif confirm "$(_m "¿Instalar criperto-notes y configurarla como app predeterminada para .md, .txt y texto?" "Install criperto-notes and set it as default app for .md, .txt & plain text?")" "Y"; then
         notes_choice=1
     fi
 
     if [[ "$notes_choice" -ne 1 ]]; then
-        log_info "criperto-notes omitida por el usuario"
+        log_info "$(_m "criperto-notes omitida por el usuario" "criperto-notes skipped by user")"
         return 0
     fi
 
@@ -449,16 +459,16 @@ _install_criperto_notes() {
 
     if [[ -z "$NOTES_PKG_URL" ]]; then
         if [[ -n "$cur_ver" ]] || command -v criperto-notes >/dev/null 2>&1; then
-            log_ok "criperto-notes (${cur_ver:-local}) ya disponible localmente"
+            log_ok "$(_m "criperto-notes (${cur_ver:-local}) ya disponible localmente" "criperto-notes (${cur_ver:-local}) already available locally")"
             _set_criperto_notes_default_mime
         else
-            log_warn "No se pudo descargar criperto-notes desde GitHub Releases (¿sin internet?)"
+            log_warn "$(_m "No se pudo descargar criperto-notes desde GitHub Releases (¿sin internet?)" "Could not download criperto-notes from GitHub Releases (offline?)")"
         fi
         return 0
     fi
 
     if [[ -n "$cur_ver" && -n "$NOTES_REMOTE_TAG" && "$cur_ver" == "$NOTES_REMOTE_TAG" ]]; then
-        log_ok "criperto-notes ($NOTES_REMOTE_TAG) ya está instalado"
+        log_ok "$(_m "criperto-notes ($NOTES_REMOTE_TAG) ya está instalado" "criperto-notes ($NOTES_REMOTE_TAG) is already installed")"
         _set_criperto_notes_default_mime
         return 0
     fi
@@ -466,10 +476,10 @@ _install_criperto_notes() {
     local tmp_dir pkg_name sha_name
     tmp_dir="$(mktemp -d)"
     pkg_name="$(basename "$NOTES_PKG_URL")"
-    log_info "Descargando $pkg_name desde GitHub Releases..."
+    log_info "$(_m "Descargando $pkg_name desde GitHub Releases..." "Downloading $pkg_name from GitHub Releases...")"
     if ! curl -fsSL --connect-timeout 10 --max-time 120 "$NOTES_PKG_URL" -o "$tmp_dir/$pkg_name"; then
         rm -rf "$tmp_dir"
-        log_warn "Falló la descarga de $pkg_name (¿sin internet?)"
+        log_warn "$(_m "Falló la descarga de $pkg_name (¿sin internet?)" "Download failed for $pkg_name (offline?)")"
         return 0
     fi
 
@@ -481,23 +491,23 @@ _install_criperto_notes() {
             actual_sha="$(sha256sum "$tmp_dir/$pkg_name" | awk '{print $1}')"
             if [[ -n "$expected_sha" && "$expected_sha" != "$actual_sha" ]]; then
                 rm -rf "$tmp_dir"
-                log_warn "Checksum SHA256 inválido para $pkg_name; instalación cancelada por seguridad"
+                log_warn "$(_m "Checksum SHA256 inválido para $pkg_name; instalación cancelada por seguridad" "Invalid SHA256 checksum for $pkg_name; install aborted for safety")"
                 return 0
             fi
         fi
     fi
 
     if _sudo pacman -U --needed --noconfirm "$tmp_dir/$pkg_name"; then
-        log_ok "criperto-notes (${NOTES_REMOTE_TAG:-última versión}) instalado correctamente"
+        log_ok "$(_m "criperto-notes (${NOTES_REMOTE_TAG:-última versión}) instalado correctamente" "criperto-notes (${NOTES_REMOTE_TAG:-latest}) installed successfully")"
         _set_criperto_notes_default_mime
     else
-        log_warn "Falló 'pacman -U' para criperto-notes"
+        log_warn "$(_m "Falló 'pacman -U' para criperto-notes" "'pacman -U' failed for criperto-notes")"
     fi
     rm -rf "$tmp_dir"
 }
 
 _verify_critical_packages() {
-    log_info "Verificando paquetes y binarios críticos..."
+    log_info "$(_m "Verificando paquetes y binarios críticos..." "Verifying critical packages & binaries...")"
     local -a ignore_args=()
     if _detect_noctalia_conflict; then
         ignore_args=(--ignore noctalia-qs)
@@ -505,45 +515,45 @@ _verify_critical_packages() {
 
     if ! command -v qs >/dev/null 2>&1; then
         if [[ "${QS_PKG_MODE:-bin}" == "git" ]]; then
-            log_warn "'qs' no detectado tras instalación batch; reintentando aur/quickshell-git..."
+            log_warn "$(_m "'qs' no detectado tras instalación batch; reintentando aur/quickshell-git..." "'qs' not found after batch install; retrying aur/quickshell-git...")"
             _paru_exec -S --needed --noconfirm --skipreview --noprovides "${ignore_args[@]}" aur/quickshell-git || true
             if ! command -v qs >/dev/null 2>&1; then
-                log_warn "aur/quickshell-git no instaló 'qs'; intentando fallback oficial extra/quickshell..."
-                _sudo pacman -S --needed --noconfirm "${ignore_args[@]}" extra/quickshell || log_warn "Falló fallback extra/quickshell"
+                log_warn "$(_m "aur/quickshell-git no instaló 'qs'; intentando fallback oficial extra/quickshell..." "aur/quickshell-git did not install 'qs'; trying official extra/quickshell fallback...")"
+                _sudo pacman -S --needed --noconfirm "${ignore_args[@]}" extra/quickshell || log_warn "$(_m "Falló fallback extra/quickshell" "extra/quickshell fallback failed")"
             fi
         else
-            log_warn "'qs' no detectado tras instalación batch; intentando fallback oficial extra/quickshell..."
+            log_warn "$(_m "'qs' no detectado tras instalación batch; intentando fallback oficial extra/quickshell..." "'qs' not found after batch install; trying official extra/quickshell fallback...")"
             _sudo pacman -S --needed --noconfirm "${ignore_args[@]}" extra/quickshell || true
             if ! command -v qs >/dev/null 2>&1; then
-                log_warn "extra/quickshell no instaló 'qs'; reintentando aur/quickshell-git..."
-                _paru_exec -S --needed --noconfirm --skipreview --noprovides "${ignore_args[@]}" aur/quickshell-git || log_warn "Falló fallback aur/quickshell-git"
+                log_warn "$(_m "extra/quickshell no instaló 'qs'; reintentando aur/quickshell-git..." "extra/quickshell did not install 'qs'; retrying aur/quickshell-git...")"
+                _paru_exec -S --needed --noconfirm --skipreview --noprovides "${ignore_args[@]}" aur/quickshell-git || log_warn "$(_m "Falló fallback aur/quickshell-git" "aur/quickshell-git fallback failed")"
             fi
         fi
     fi
     if command -v qs >/dev/null 2>&1; then
-        log_ok "Crítico disponible: qs ($(command -v qs))"
+        log_ok "$(_m "Crítico disponible:" "Critical available:") qs ($(command -v qs))"
     else
-        log_fail "Falta binario crítico: qs (quickshell)"
+        log_fail "$(_m "Falta binario crítico: qs (quickshell)" "Missing critical binary: qs (quickshell)")"
     fi
 
     if ! command -v hyprctl >/dev/null 2>&1 && ! pacman -Qq hyprland >/dev/null 2>&1; then
-        log_warn "hyprland faltante tras batch; intentando instalar hyprland..."
+        log_warn "$(_m "hyprland faltante tras batch; intentando instalar hyprland..." "hyprland missing after batch; trying to install hyprland...")"
         _sudo pacman -S --needed --noconfirm hyprland || true
     fi
     if command -v hyprctl >/dev/null 2>&1 || pacman -Qq hyprland >/dev/null 2>&1; then
-        log_ok "Crítico disponible: hyprland"
+        log_ok "$(_m "Crítico disponible: hyprland" "Critical available: hyprland")"
     else
-        log_fail "Falta paquete/binario crítico: hyprland"
+        log_fail "$(_m "Falta paquete/binario crítico: hyprland" "Missing critical package/binary: hyprland")"
     fi
 
     if ! command -v matugen >/dev/null 2>&1 && ! pacman -Qq matugen >/dev/null 2>&1 && ! pacman -Qq matugen-bin >/dev/null 2>&1; then
-        log_warn "matugen faltante tras batch; reintentando..."
+        log_warn "$(_m "matugen faltante tras batch; reintentando..." "matugen missing after batch; retrying...")"
         _sudo pacman -S --needed --noconfirm matugen || _paru_exec -S --needed --noconfirm --skipreview --noprovides matugen-bin || true
     fi
     if command -v matugen >/dev/null 2>&1 || pacman -Qq matugen >/dev/null 2>&1 || pacman -Qq matugen-bin >/dev/null 2>&1; then
-        log_ok "Crítico disponible: matugen"
+        log_ok "$(_m "Crítico disponible: matugen" "Critical available: matugen")"
     else
-        log_fail "Falta paquete/binario crítico: matugen"
+        log_fail "$(_m "Falta paquete/binario crítico: matugen" "Missing critical package/binary: matugen")"
     fi
 
     if ! command -v magick >/dev/null 2>&1 && ! pacman -Qq imagemagick >/dev/null 2>&1; then
@@ -562,55 +572,55 @@ _ensure_paru() {
         return 0
     fi
 
-    log_warn "'paru' no está instalado en el sistema (requerido para paquetes AUR)."
+    log_warn "$(_m "'paru' no está instalado en el sistema (requerido para paquetes AUR)." "'paru' is not installed on the system (required for AUR packages).")"
     if [[ "${TUI_INSTALL_PARU:-}" == "0" ]]; then
-        log_warn "Instalación de 'paru' omitida por el usuario."
+        log_warn "$(_m "Instalación de 'paru' omitida por el usuario." "'paru' installation skipped by user.")"
         return 1
-    elif [[ "${TUI_INSTALL_PARU:-}" != "1" ]] && ! confirm "¿Intentar instalar 'paru' ahora automáticamente?" "Y"; then
-        log_warn "Instalación de 'paru' omitida por el usuario."
+    elif [[ "${TUI_INSTALL_PARU:-}" != "1" ]] && ! confirm "$(_m "¿Intentar instalar 'paru' ahora automáticamente?" "Try installing 'paru' automatically now?")" "Y"; then
+        log_warn "$(_m "Instalación de 'paru' omitida por el usuario." "'paru' installation skipped by user.")"
         return 1
     fi
 
     # Método 1: repositorio pacman (disponible en CachyOS / repos de terceros)
     if pacman -Si paru >/dev/null 2>&1; then
-        log_info "Método 1: intentando instalar 'paru' vía pacman..."
+        log_info "$(_m "Método 1: intentando instalar 'paru' vía pacman..." "Method 1: trying to install 'paru' via pacman...")"
         if _sudo pacman -S --needed --noconfirm paru; then
             hash -r 2>/dev/null || true
             if command -v paru >/dev/null 2>&1; then
-                log_ok "'paru' instalado correctamente vía pacman"
+                log_ok "$(_m "'paru' instalado correctamente vía pacman" "'paru' installed successfully via pacman")"
                 return 0
             fi
         fi
-        log_warn "Falló la instalación de 'paru' vía pacman."
+        log_warn "$(_m "Falló la instalación de 'paru' vía pacman." "Failed to install 'paru' via pacman.")"
     else
-        log_info "'paru' no está disponible en los repositorios pacman configurados."
+        log_info "$(_m "'paru' no está disponible en los repositorios pacman configurados." "'paru' is not available in configured pacman repositories.")"
     fi
 
     # Método 2: clonar AUR en caché y compilar con makepkg
     local paru_cache="$XDG_CACHE_HOME/paru-aur"
     if [[ "${TUI_INSTALL_PARU:-}" == "0" ]]; then
-        log_warn "Compilación de 'paru' desde AUR omitida por el usuario."
+        log_warn "$(_m "Compilación de 'paru' desde AUR omitida por el usuario." "Building 'paru' from AUR skipped by user.")"
         return 1
-    elif [[ "${TUI_INSTALL_PARU:-}" != "1" ]] && ! confirm "¿Clonar '$PARU_AUR_URL' en '$paru_cache' y compilar/instalar 'paru' desde AUR?" "Y"; then
-        log_warn "Compilación de 'paru' desde AUR omitida por el usuario."
+    elif [[ "${TUI_INSTALL_PARU:-}" != "1" ]] && ! confirm "$(_m "¿Clonar '$PARU_AUR_URL' en '$paru_cache' y compilar/instalar 'paru' desde AUR?" "Clone '$PARU_AUR_URL' into '$paru_cache' and build/install 'paru' from AUR?")" "Y"; then
+        log_warn "$(_m "Compilación de 'paru' desde AUR omitida por el usuario." "Building 'paru' from AUR skipped by user.")"
         return 1
     fi
 
-    log_info "Método 2: instalando dependencias base de compilación (base-devel, git, rust)..."
+    log_info "$(_m "Método 2: instalando dependencias base de compilación (base-devel, git, rust)..." "Method 2: installing base build dependencies (base-devel, git, rust)...")"
     if ! _sudo pacman -S --needed --noconfirm base-devel git rust; then
-        log_fail "No se pudieron instalar dependencias (base-devel/git/rust) para compilar 'paru'"
+        log_fail "$(_m "No se pudieron instalar dependencias (base-devel/git/rust) para compilar 'paru'" "Could not install dependencies (base-devel/git/rust) to build 'paru'")"
         return 1
     fi
 
     rm -rf "$paru_cache"
     mkdir -p "$(dirname "$paru_cache")"
-    log_info "Clonando $PARU_AUR_URL en $paru_cache..."
+    log_info "$(_m "Clonando $PARU_AUR_URL en $paru_cache..." "Cloning $PARU_AUR_URL into $paru_cache...")"
     if ! git clone --depth=1 "$PARU_AUR_URL" "$paru_cache"; then
-        log_fail "No se pudo clonar $PARU_AUR_URL"
+        log_fail "$(_m "No se pudo clonar $PARU_AUR_URL" "Failed to clone $PARU_AUR_URL")"
         return 1
     fi
 
-    log_info "Compilando paquete 'paru' en caché (makepkg)..."
+    log_info "$(_m "Compilando paquete 'paru' en caché (makepkg)..." "Building 'paru' package in cache (makepkg)...")"
     local makepkg_rc=0
     (
         cd "$paru_cache"
@@ -618,7 +628,7 @@ _ensure_paru() {
     ) || makepkg_rc=$?
 
     if [[ "$makepkg_rc" -ne 0 ]]; then
-        log_fail "Falló makepkg al compilar 'paru'"
+        log_fail "$(_m "Falló makepkg al compilar 'paru'" "makepkg failed while building 'paru'")"
         return 1
     fi
 
@@ -629,31 +639,31 @@ _ensure_paru() {
     done < <(find "$paru_cache" -maxdepth 1 -type f -name 'paru-*.pkg.tar*' -print0)
 
     if [[ "${#built_pkgs[@]}" -eq 0 ]]; then
-        log_fail "makepkg terminó sin generar un paquete .pkg.tar* en $paru_cache"
+        log_fail "$(_m "makepkg terminó sin generar un paquete .pkg.tar* en $paru_cache" "makepkg finished without producing a .pkg.tar* package in $paru_cache")"
         return 1
     fi
 
     if _sudo pacman -U --noconfirm "${built_pkgs[@]}"; then
         hash -r 2>/dev/null || true
         if command -v paru >/dev/null 2>&1; then
-            log_ok "'paru' compilado e instalado correctamente desde AUR"
+            log_ok "$(_m "'paru' compilado e instalado correctamente desde AUR" "'paru' built and installed successfully from AUR")"
             return 0
         fi
     fi
 
-    log_fail "No se pudo instalar el paquete compilado de 'paru'"
+    log_fail "$(_m "No se pudo instalar el paquete compilado de 'paru'" "Could not install built 'paru' package")"
     return 1
 }
 
 phase_pkgs() {
     if [[ "$SKIP_PKGS" -eq 1 ]]; then
-        log_step "Fase 1: Paquetes (omitido por --skip-pkgs)"
+        log_step "$(_m "Fase 1: Paquetes (omitido por --skip-pkgs)" "Phase 1: Packages (skipped via --skip-pkgs)")"
         return
     fi
 
-    log_step "Fase 1: Instalación de paquetes (sdata/manifests/packages.txt)"
+    log_step "$(_m "Fase 1: Instalación de paquetes (sdata/manifests/packages.txt)" "Phase 1: Package installation (sdata/manifests/packages.txt)")"
     if [[ ! -f "$PAQUETES_FILE" ]]; then
-        log_fail "No se encontró $PAQUETES_FILE"
+        log_fail "$(_m "No se encontró $PAQUETES_FILE" "Package list not found: $PAQUETES_FILE")"
         return 1
     fi
 
@@ -662,34 +672,40 @@ phase_pkgs() {
         run_syu=1
     elif [[ "${DO_PACMAN_SYU:-}" == "0" || "${TUI_PACMAN_SYU:-}" == "0" ]]; then
         run_syu=0
-    elif [[ "$AUTO_YES" -eq 1 ]] || confirm "¿Actualizar repositorios y sistema completo antes (sudo pacman -Syu, recomendado)?" "Y"; then
+    elif [[ "$AUTO_YES" -eq 1 ]] || confirm "$(_m "¿Actualizar repositorios y sistema completo antes (sudo pacman -Syu, recomendado)?" "Update repositories and full system first (sudo pacman -Syu, recommended)?")" "Y"; then
         run_syu=1
     fi
 
     if [[ "$run_syu" -eq 1 ]]; then
         _init_privilege_escalation || return 1
-        log_info "Sincronizando repositorios y actualizando el sistema (pacman -Syu)..."
+        log_info "$(_m "Sincronizando repositorios y actualizando el sistema (pacman -Syu)..." "Syncing repositories and upgrading system (pacman -Syu)...")"
         if _sudo pacman -Syu --noconfirm; then
-            log_ok "Sistema actualizado (pacman -Syu)"
+            log_ok "$(_m "Sistema actualizado (pacman -Syu)" "System upgraded (pacman -Syu)")"
         else
-            log_warn "pacman -Syu devolvió error; continuando con instalación de paquetes"
+            log_warn "$(_m "pacman -Syu devolvió error; continuando con instalación de paquetes" "pacman -Syu returned an error; continuing with package installation")"
         fi
     else
-        log_info "Actualización previa (pacman -Syu) omitida por el usuario"
+        log_info "$(_m "Actualización previa (pacman -Syu) omitida por el usuario" "Pre-upgrade (pacman -Syu) skipped by user")"
     fi
 
     if ! _ensure_paru; then
-        log_warn "'paru' no disponible; no se pueden procesar paquetes AUR + pacman."
+        log_warn "$(_m "'paru' no disponible; no se pueden procesar paquetes AUR + pacman." "'paru' unavailable; cannot process AUR + pacman packages.")"
         return 1
     fi
 
     if [[ -z "$QS_PKG_MODE" ]]; then
         if [[ "$AUTO_YES" -eq 0 && -t 0 ]] && { ! command -v qs >/dev/null 2>&1 || pacman -Qq noctalia-qs >/dev/null 2>&1; }; then
-            printf "\n  ¿Cómo preferís instalar Quickshell?\n"
-            printf "    1) quickshell precompilado desde pacman (recomendado, rápido)\n"
-            printf "    2) aur/quickshell-git compilado desde AUR (última versión de desarrollo)\n"
+            if [[ "${TUI_LANG:-es}" == "es" ]]; then
+                printf "\n  ¿Cómo preferís instalar Quickshell?\n"
+                printf "    1) quickshell precompilado desde pacman (recomendado, rápido)\n"
+                printf "    2) aur/quickshell-git compilado desde AUR (última versión de desarrollo)\n"
+            else
+                printf "\n  How would you like to install Quickshell?\n"
+                printf "    1) Prebuilt quickshell from pacman (recommended, fast)\n"
+                printf "    2) aur/quickshell-git compiled from AUR (latest dev version)\n"
+            fi
             local qs_choice=""
-            read -r -p "  Seleccioná una opción [1/2] (default: 1): " qs_choice || true
+            read -r -p "  $(_m "Seleccioná una opción [1/2] (default: 1):" "Select an option [1/2] (default: 1):") " qs_choice || true
             if [[ "$qs_choice" == "2" ]]; then
                 QS_PKG_MODE="git"
             else
@@ -770,7 +786,7 @@ phase_pkgs() {
     fi
 
     local pending_total=$(( ${#to_install_repo[@]} + ${#to_install_aur[@]} + notes_pending ))
-    log_info "Preview → Declarados: ${#pkgs[@]} | Ya instalados: ${#already_installed[@]} | Pendientes: $pending_total"
+    log_info "$(_m "Preview → Declarados: ${#pkgs[@]} | Ya instalados: ${#already_installed[@]} | Pendientes: $pending_total" "Preview → Declared: ${#pkgs[@]} | Installed: ${#already_installed[@]} | Pending: $pending_total")"
     if [[ "${#to_install_repo[@]}" -gt 0 ]]; then
         printf "  ${C_BLU}Pacman (${#to_install_repo[@]}):${C_RST} %s\n" "${to_install_repo[*]}"
     fi
@@ -778,30 +794,30 @@ phase_pkgs() {
         printf "  ${C_YLW}AUR (${#to_install_aur[@]}):${C_RST}    %s\n" "${to_install_aur[*]}"
     fi
     if [[ "${SKIP_NOTES:-0}" -eq 1 || "${TUI_INSTALL_NOTES:-1}" == "0" ]]; then
-        log_info "GitHub Release: criperto-notes omitido por configuración"
+        log_info "$(_m "GitHub Release: criperto-notes omitido por configuración" "GitHub Release: criperto-notes skipped by configuration")"
     elif [[ "$notes_pending" -eq 1 ]]; then
-        printf "  ${C_GRN}GitHub Release:${C_RST} criperto-notes (%s .pkg.tar.zst)\n" "${NOTES_REMOTE_TAG:-última versión}"
+        printf "  ${C_GRN}GitHub Release:${C_RST} criperto-notes (%s .pkg.tar.zst)\n" "${NOTES_REMOTE_TAG:-$(_m "última versión" "latest")}"
     elif [[ -n "$notes_cur_ver" ]]; then
-        log_info "GitHub Release: criperto-notes ($notes_cur_ver) ya instalado"
+        log_info "$(_m "GitHub Release: criperto-notes ($notes_cur_ver) ya instalado" "GitHub Release: criperto-notes ($notes_cur_ver) already installed")"
     else
-        log_warn "GitHub Release: criperto-notes omitido (sin conexión o release inaccesible)"
+        log_warn "$(_m "GitHub Release: criperto-notes omitido (sin conexión o release inaccesible)" "GitHub Release: criperto-notes skipped (offline or unreachable release)")"
     fi
     if [[ "$noctalia_conflict" -eq 1 ]]; then
-        log_warn "Conflicto detectado con noctalia-qs; se bloqueará vía IgnorePkg = noctalia-qs"
+        log_warn "$(_m "Conflicto detectado con noctalia-qs; se bloqueará vía IgnorePkg = noctalia-qs" "Conflict detected with noctalia-qs; blocking via IgnorePkg = noctalia-qs")"
     fi
 
     if [[ "$pending_total" -eq 0 && "$noctalia_conflict" -eq 0 ]]; then
-        log_ok "Todos los paquetes declarados ya están instalados"
+        log_ok "$(_m "Todos los paquetes declarados ya están instalados" "All declared packages are already installed")"
     elif [[ "${TUI_INSTALL_PKGS:-}" == "0" ]]; then
-        log_warn "Instalación de paquetes omitida por el usuario"
-    elif [[ "${TUI_INSTALL_PKGS:-}" == "1" ]] || confirm "¿Instalar los paquetes pendientes ahora (sin preguntas intermedias ni edición de PKGBUILDs)?"; then
+        log_warn "$(_m "Instalación de paquetes omitida por el usuario" "Package installation skipped by user")"
+    elif [[ "${TUI_INSTALL_PKGS:-}" == "1" ]] || confirm "$(_m "¿Instalar los paquetes pendientes ahora (sin preguntas intermedias ni edición de PKGBUILDs)?" "Install pending packages now (no interactive prompts or PKGBUILD edits)?")"; then
         _init_privilege_escalation || return 1
 
         local -a ignore_args=()
         if [[ "$noctalia_conflict" -eq 1 ]]; then
             _ensure_pacman_ignorepkg "noctalia-qs"
             if pacman -Qq noctalia-qs >/dev/null 2>&1; then
-                log_warn "Se detectó noctalia-qs instalado; removiéndolo para evitar conflicto con quickshell..."
+                log_warn "$(_m "Se detectó noctalia-qs instalado; removiéndolo para evitar conflicto con quickshell..." "Installed noctalia-qs detected; removing it to avoid conflict with quickshell...")"
                 _sudo pacman -R --noconfirm noctalia-qs || _sudo pacman -Rdd --noconfirm noctalia-qs
             fi
             ignore_args=(--ignore noctalia-qs)
@@ -809,26 +825,26 @@ phase_pkgs() {
 
         if [[ "${#to_install_repo[@]}" -gt 0 ]]; then
             if ! _sudo pacman -S --needed --noconfirm "${ignore_args[@]}" "${to_install_repo[@]}"; then
-                log_info "Batch pacman incompleto; reintentando paquetes oficiales uno por uno..."
+                log_info "$(_m "Batch pacman incompleto; reintentando paquetes oficiales uno por uno..." "Pacman batch incomplete; retrying official packages one by one...")"
                 local rpkg
                 for rpkg in "${to_install_repo[@]}"; do
                     [[ "$rpkg" == "quickshell" && "$QS_PKG_MODE" == "bin" ]] && pacman -Si extra/quickshell >/dev/null 2>&1 && rpkg="extra/quickshell"
                     pacman -Qq "${rpkg#*/}" >/dev/null 2>&1 && continue
                     _sudo pacman -S --needed --noconfirm "${ignore_args[@]}" "$rpkg" || \
-                        log_warn "No se pudo instalar paquete oficial: $rpkg"
+                        log_warn "$(_m "No se pudo instalar paquete oficial: $rpkg" "Failed to install official package: $rpkg")"
                 done
             fi
         fi
 
         if [[ "${#to_install_aur[@]}" -gt 0 ]]; then
             _paru_exec -S --needed --noconfirm --skipreview --noprovides "${ignore_args[@]}" "${to_install_aur[@]}" || \
-                log_warn "paru devolvió código distinto de cero en algún paquete AUR; verificando paquetes críticos..."
+                log_warn "$(_m "paru devolvió código distinto de cero en algún paquete AUR; verificando paquetes críticos..." "paru returned a non-zero exit code for an AUR package; verifying critical packages...")"
         fi
 
         _verify_critical_packages
-        log_ok "Paquetes procesados"
+        log_ok "$(_m "Paquetes procesados" "Packages processed")"
     else
-        log_warn "Instalación de paquetes omitida por el usuario"
+        log_warn "$(_m "Instalación de paquetes omitida por el usuario" "Package installation skipped by user")"
     fi
 
     _install_criperto_notes

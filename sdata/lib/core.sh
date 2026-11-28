@@ -134,7 +134,7 @@ _fix_symlinks() {
             if [[ "$b" == *"/Kvantum/pywal/pywal."* ]]; then
                 continue
             fi
-            log_warn "Symlink roto limpiado: $b"
+            log_warn "$(_m "Symlink roto limpiado:" "Cleaned broken symlink:") $b"
             rm -f "$b"
         done <<< "$broken"
     fi

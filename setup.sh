@@ -80,11 +80,14 @@ DISTRO_ID_LIKE=""
 DISTRO_IS_ARCH=0
 
 usage() {
-    cat <<EOF
+    if [[ "${TUI_LANG:-es}" == "es" ]]; then
+        cat <<EOF
 Uso: $(basename "$0") [opciones]
 
 Opciones:
   -y, --yes           Acepta confirmaciones automáticamente
+      --lang=es|en    Fija idioma de interfaz y mensajes (auto si se omite)
+      --no-mouse      Deshabilita soporte de clicks con mouse en la TUI
       --check-only    Solo verifica entorno, repos y enlaces (sin modificar archivos)
       --uninstall     Desinstala CripertoOS restaurando estado previo (sin quitar paquetes generales)
       --remove-gtk4-live-css Con --uninstall, revierte gtk4-live-css a gtk4 oficial sin preguntar
@@ -112,12 +115,51 @@ Variables opcionales:
   REPO_BRANCH         Rama a clonar/actualizar (default: $REPO_BRANCH)
   QS_PKG_MODE         Modo de paquete Quickshell: bin | git
 EOF
+    else
+        cat <<EOF
+Usage: $(basename "$0") [options]
+
+Options:
+  -y, --yes           Automatically accept confirmations
+      --lang=es|en    Set interface and log language (auto-detected if omitted)
+      --no-mouse      Disable mouse click support in the TUI
+      --check-only    Verify environment, repos and symlinks only (no file changes)
+      --uninstall     Uninstall CripertoOS and restore previous state (keeps general packages)
+      --remove-gtk4-live-css With --uninstall, revert gtk4-live-css to official gtk4 without prompting
+      --skip-pkgs     Skip package installation (sdata/manifests/packages.txt)
+      --qs-bin        Use prebuilt quickshell from pacman repositories
+      --qs-git        Build aur/quickshell-git from AUR
+      --skip-clone    Skip git clone/pull for Quickshell-config and Hyprland-config
+      --skip-services Skip enabling systemd services (NetworkManager, bluetooth, etc.)
+      --skip-rembg    Skip rembg Lockscreen setup
+      --skip-notes    Skip criperto-notes install and MIME association
+      --no-system-wide Skip system-wide install (/usr/local/bin, /etc/skel and other users)
+      --with-gtk4-live-css Install gtk4-live-css without prompting (live GTK4 CSS reload)
+      --default-wallpaper Ignore current DE wallpaper and use CripertoOS default
+      --no-wallpaper  Skip initial matugen palette / wallpaper cache generation
+      --no-exit       Do not prompt to exit Hyprland session when done
+      --no-tui        Run in classic terminal mode without interactive TUI
+      --syu           Run pacman -Syu before installing packages
+      --no-syu        Skip pre-install pacman -Syu
+      --test          Simulation mode (dry-run): preview full TUI without modifying the system
+  -h, --help          Show this help
+
+Optional environment variables:
+  QUICKSHELL_REPO     Git URL for CripertoShell (default: $QUICKSHELL_REPO)
+  HYPRLAND_REPO       Git URL for Hyprland-config (default: $HYPRLAND_REPO)
+  REPO_BRANCH         Branch to clone/pull (default: $REPO_BRANCH)
+  QS_PKG_MODE         Quickshell package mode: bin | git
+EOF
+    fi
 }
 
 _parse_args() {
     while [[ $# -gt 0 ]]; do
         case "$1" in
             -y|--yes)           AUTO_YES=1; shift ;;
+            --lang=es|--lang=en) TUI_LANG="${1#--lang=}"; shift ;;
+            --lang)             TUI_LANG="${2:-}"; shift 2 ;;
+            --no-mouse)         TUI_MOUSE=0; shift ;;
             --check-only)       CHECK_ONLY=1; shift ;;
             --uninstall)        UNINSTALL=1; shift ;;
             --remove-gtk4-live-css) REMOVE_GTK4_LIVE_CSS=1; shift ;;
@@ -137,8 +179,8 @@ _parse_args() {
             --syu)              DO_PACMAN_SYU=1; shift ;;
             --no-syu)           DO_PACMAN_SYU=0; shift ;;
             --test)             TEST_MODE=1; shift ;;
-            -h|--help)          usage; exit 0 ;;
-            *) echo "Opción desconocida: $1" >&2; usage; exit 1 ;;
+            -h|--help)          _tui_detect_lang; usage; exit 0 ;;
+            *) echo "$(_m "Opción desconocida:" "Unknown option:") $1" >&2; _tui_detect_lang; usage; exit 1 ;;
         esac
     done
 }
@@ -174,13 +216,16 @@ do
     source "$_crip_mod_path"
 done
 unset _crip_mod _crip_mod_path
+_tui_detect_lang
 
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     _parse_args "$@"
+    _tui_detect_lang
     _assert_non_root
 fi
 
 main() {
+    _tui_detect_lang
     if [[ "$UNINSTALL" -eq 0 && "$CHECK_ONLY" -eq 0 && "$TEST_MODE" -eq 0 ]]; then
         mkdir -p "$CRIPERTO_STATE_DIR"
         printf '%s\n' "$SCRIPT_DIR" > "$CRIPERTO_STATE_DIR/installer-dir"
@@ -215,7 +260,7 @@ main() {
 
     _assert_arch_distro || exit 1
     _detect_distro_info || true
-    log_ok "Distribución Arch compatible detectada (/etc/os-release): $DISTRO_PRETTY"
+    log_ok "$(_m "Distribución Arch compatible detectada (/etc/os-release):" "Compatible Arch-based distro detected (/etc/os-release):") $DISTRO_PRETTY"
 
     phase_pkgs
     phase_repos

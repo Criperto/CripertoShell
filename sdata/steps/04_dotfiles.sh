@@ -6,9 +6,9 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
 fi
 
 phase_dotfiles() {
-    log_step "Fase 3: Dotfiles genéricos en $HOME"
+    log_step "$(_m "Fase 3: Dotfiles genéricos en $HOME" "Phase 3: Generic dotfiles in $HOME")"
     if [[ ! -d "$HOME_SRC" ]]; then
-        log_fail "No se encontró $HOME_SRC"
+        log_fail "$(_m "No se encontró $HOME_SRC" "$HOME_SRC not found")"
         return 1
     fi
 
@@ -52,7 +52,7 @@ phase_dotfiles() {
             cp -a "$HOME/$rel" "$backup_dir/$rel"
         fi
     done
-    [[ "$backed_up" -eq 1 ]] && log_info "Respaldo previo guardado en $backup_dir"
+    [[ "$backed_up" -eq 1 ]] && log_info "$(_m "Respaldo previo guardado en $backup_dir" "Previous backup saved to $backup_dir")"
 
     # Copiar árbol genérico OS/dots -> $HOME (omitir quickshell y hypr porque los gestiona phase_repos)
     (
@@ -105,13 +105,13 @@ phase_dotfiles() {
     local qs_dir="$XDG_CONFIG_HOME/quickshell/CripertoShell"
     local cargo_target_bin="$XDG_CACHE_HOME/cripertoshell/cargo-target/release/qs-helper"
     if [[ -x "$qs_dir/bin/qs-helper" || -x "$qs_dir/tools/qs-helper/target/release/qs-helper" || -x "$cargo_target_bin" ]]; then
-        log_ok "Binario precompilado qs-helper disponible"
+        log_ok "$(_m "Binario precompilado qs-helper disponible" "Prebuilt qs-helper binary available")"
     elif [[ -x "$qs_dir/scripts/setup/build-helper.sh" ]]; then
         if command -v cargo >/dev/null 2>&1; then
-            log_info "Compilando qs-helper (build-helper.sh)..."
-            "$qs_dir/scripts/setup/build-helper.sh" >/dev/null || log_warn "Falló build-helper.sh"
+            log_info "$(_m "Compilando qs-helper (build-helper.sh)..." "Building qs-helper (build-helper.sh)...")"
+            "$qs_dir/scripts/setup/build-helper.sh" >/dev/null || log_warn "$(_m "Falló build-helper.sh" "build-helper.sh failed")"
         else
-            log_warn "'cargo' no encontrado; omitiendo compilación de qs-helper"
+            log_warn "$(_m "'cargo' no encontrado; omitiendo compilación de qs-helper" "'cargo' not found; skipping qs-helper build")"
         fi
     fi
 
@@ -122,6 +122,6 @@ phase_dotfiles() {
     fi
 
     _fix_symlinks
-    log_ok "Dotfiles genéricos y symlinks dinámicos aplicados"
+    log_ok "$(_m "Dotfiles genéricos y symlinks dinámicos aplicados" "Generic dotfiles and dynamic symlinks applied")"
 }
 

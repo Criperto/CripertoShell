@@ -212,10 +212,10 @@ _tui_screen_confirm_install() {
         _tui_draw_plan_row "$r" "$left" "$inner" "Wallpaper" "$([[ "$TUI_OPT_INHERIT_WP" -eq 1 ]] && printf '%s' "$b_yes" || printf '%s' "$b_no")" "$([[ "$TUI_OPT_INHERIT_WP" -eq 1 ]] && printf '%s' "$TC_OK" || printf '%s' "$TC_MUTED")" "$wp_desc"
         r=$((r + 1))
 
-        _tui_draw_plan_row "$r" "$left" "$inner" "Multi-usuario" "$([[ "$TUI_OPT_SYSWIDE" -eq 1 ]] && printf '%s' "$b_on" || printf '%s' "$b_off")" "$([[ "$TUI_OPT_SYSWIDE" -eq 1 ]] && printf '%s' "$TC_OK" || printf '%s' "$TC_MUTED")" "$(_t conf_v_sys)"
+        _tui_draw_plan_row "$r" "$left" "$inner" "$(_t conf_k_sys)" "$([[ "$TUI_OPT_SYSWIDE" -eq 1 ]] && printf '%s' "$b_on" || printf '%s' "$b_off")" "$([[ "$TUI_OPT_SYSWIDE" -eq 1 ]] && printf '%s' "$TC_OK" || printf '%s' "$TC_MUTED")" "$(_t conf_v_sys)"
         r=$((r + 1))
 
-        _tui_draw_plan_row "$r" "$left" "$inner" "Systemd" "$([[ "$TUI_OPT_SERVICES" -eq 1 ]] && printf '%s' "$b_on" || printf '%s' "$b_off")" "$([[ "$TUI_OPT_SERVICES" -eq 1 ]] && printf '%s' "$TC_OK" || printf '%s' "$TC_MUTED")" "$(_t conf_v_svc)"
+        _tui_draw_plan_row "$r" "$left" "$inner" "$(_t conf_k_svc)" "$([[ "$TUI_OPT_SERVICES" -eq 1 ]] && printf '%s' "$b_on" || printf '%s' "$b_off")" "$([[ "$TUI_OPT_SERVICES" -eq 1 ]] && printf '%s' "$TC_OK" || printf '%s' "$TC_MUTED")" "$(_t conf_v_svc)"
         r=$((r + 1))
 
         if [[ "$TUI_DIAG_HYPR" -eq 1 ]]; then
@@ -236,6 +236,7 @@ _tui_screen_confirm_install() {
 
         local b0="$(_t conf_btn_go)"
         local b1="$(_t conf_btn_back)"
+        local btn_start_row="$r"
         local idx label
         for idx in 0 1; do
             label="$([[ "$idx" -eq 0 ]] && printf '%s' "$b0" || printf '%s' "$b1")"
@@ -263,12 +264,23 @@ _tui_screen_confirm_install() {
         _tui_read_key; key="$_TUI_KEY"
         case "$key" in
             RESIZE) ;;
-            UP|CHAR:k|LEFT)   sel=0 ;;
-            DOWN|CHAR:j|RIGHT) sel=1 ;;
+            UP|CHAR:k|LEFT|WHEEL_UP)   sel=0 ;;
+            DOWN|CHAR:j|RIGHT|WHEEL_DOWN) sel=1 ;;
             TAB) sel=$(( 1 - sel )) ;;
             CHAR:l|CHAR:L) _tui_toggle_lang ;;
             ESC|CHAR:b|CHAR:B) return 1 ;;
             CHAR:q|CHAR:Q|QUIT) return 2 ;;
+            MOUSE_LEFT)
+                if _tui_topbar_lang_hit "$bw" "$left" 2; then
+                    _tui_toggle_lang
+                elif (( _TUI_MOUSE_X >= left && _TUI_MOUSE_X < left + bw )); then
+                    if (( _TUI_MOUSE_Y == btn_start_row )); then
+                        return 0
+                    elif (( _TUI_MOUSE_Y == btn_start_row + 1 )); then
+                        return 1
+                    fi
+                fi
+                ;;
             ENTER|SPACE)
                 if [[ "$sel" -eq 0 ]]; then
                     return 0
@@ -348,11 +360,15 @@ _tui_screen_install_wizard() {
         local wp_str="${TUI_DIAG_WP:-$(_t wp_default)}"
         [[ "${#wp_str}" -gt 32 ]] && wp_str="…${wp_str: -31}"
         local pkg_diag="repo: $TUI_DIAG_REPO_CNT | AUR: $TUI_DIAG_AUR_CNT | ok: $TUI_DIAG_INST_CNT"
+        local mon_diag="$TUI_DIAG_MON_SUMMARY"
+        if [[ "$TUI_DIAG_MON_COUNT" -gt 1 && -n "${TUI_DIAG_MON_FIRST:-}" ]]; then
+            mon_diag="$TUI_DIAG_MON_COUNT $(_m "pantallas" "screens") (1: $TUI_DIAG_MON_FIRST)"
+        fi
 
         local -a dlines=(
             "$(_t diag_distro): $TUI_DIAG_DISTRO   │   $(_t diag_de): $TUI_DIAG_DE"
             "$(_t diag_paru): $paru_str   │   $(_t diag_kbd): $TUI_DIAG_KBD"
-            "$(_t diag_mons): $TUI_DIAG_MON_SUMMARY   │   $(_t diag_pkgs): $pkg_diag"
+            "$(_t diag_mons): $mon_diag   │   $(_t diag_pkgs): $pkg_diag"
             "$(_t diag_wp): $wp_str"
         )
         local dl
@@ -375,6 +391,8 @@ _tui_screen_install_wizard() {
             "$(_tui_repeat '─' $((bw - 5 - ${#otitle})))" "$TC_RST"
         r=$((r + 1))
 
+        local opt_start_row="$r"
+        local gtk4_hint_col=$((left + inner))
         local idx id row_label prefix is_btn
         for ((idx = 0; idx < total_items; idx++)); do
             id="${item_ids[$idx]}"
@@ -402,12 +420,14 @@ _tui_screen_install_wizard() {
                     row_label="  $(_t opt_mon): ‹ $((TUI_OPT_MON_IDX + 1))/$TUI_DIAG_MON_COUNT: $_mn (${_mw}x${_mh}@${_mhz}) ›"
                     ;;
                 gtk4_live)
+                    local ghint="$(_t opt_gtk4_hint)"
                     if [[ "$TUI_DIAG_GTK4" -eq 1 ]]; then
-                        row_label="  [✓] $(_t opt_gtk4_done)  $(_t opt_gtk4_hint)"
+                        row_label="  [✓] $(_t opt_gtk4_done)  $ghint"
                     else
                         prefix="$([[ "$TUI_OPT_GTK4" -eq 1 ]] && printf '[x]' || printf '[ ]')"
-                        row_label="  $prefix $(_t opt_gtk4)  $(_t opt_gtk4_hint)"
+                        row_label="  $prefix $(_t opt_gtk4)  $ghint"
                     fi
+                    gtk4_hint_col=$((left + 2 + ${#row_label} - ${#ghint} - 1))
                     ;;
                 rembg)
                     if [[ "$TUI_DIAG_REMBG" -eq 1 ]]; then
@@ -483,13 +503,26 @@ _tui_screen_install_wizard() {
 
         local key
         _tui_read_key; key="$_TUI_KEY"
+        if [[ "$key" == "MOUSE_LEFT" ]]; then
+            if _tui_topbar_lang_hit "$bw" "$left" 2; then
+                _tui_toggle_lang
+                continue
+            elif (( _TUI_MOUSE_Y >= opt_start_row && _TUI_MOUSE_Y < opt_start_row + total_items && _TUI_MOUSE_X >= left && _TUI_MOUSE_X < left + bw )); then
+                cursor=$((_TUI_MOUSE_Y - opt_start_row))
+                if [[ "${item_ids[$cursor]}" == "gtk4_live" && "$_TUI_MOUSE_X" -ge "$gtk4_hint_col" ]]; then
+                    key="CHAR:?"
+                else
+                    key="ENTER"
+                fi
+            fi
+        fi
         local cur_id="${item_ids[$cursor]}"
         case "$key" in
             RESIZE) ;;
-            UP|CHAR:k)
+            UP|CHAR:k|WHEEL_UP)
                 cursor=$(( (cursor - 1 + total_items) % total_items ))
                 ;;
-            DOWN|CHAR:j|TAB)
+            DOWN|CHAR:j|TAB|WHEEL_DOWN)
                 cursor=$(( (cursor + 1) % total_items ))
                 ;;
             CHAR:l|CHAR:L)
@@ -633,6 +666,7 @@ _tui_screen_summary() {
         r=$((r + 2))
 
         if [[ "$ask_hypr" -eq 1 && "$TUI_DIAG_HYPR" -eq 1 && "$NO_HYPR_EXIT" -eq 0 ]]; then
+            _tui_disable_mouse
             local wait_s="${HYPR_EXIT_WAIT_SECONDS:-10}"
             local sec k="" rrc=0 cancelled=0
             for ((sec = wait_s; sec > 0; sec--)); do
@@ -653,6 +687,7 @@ _tui_screen_summary() {
                     fi
                 fi
             done
+            _tui_enable_mouse
             if [[ "$cancelled" -eq 0 ]]; then
                 _tui_leave_alt_screen
                 hyprctl dispatch exit >/dev/null 2>&1 || true
@@ -670,6 +705,7 @@ _tui_screen_summary() {
             has_issues=1
         fi
 
+        local sum_btn_row=$((r + 1))
         if [[ "$has_issues" -eq 1 ]]; then
             local b_iss="$(_tui_trunc "$(_t sum_btn_issues) (WARN: $WARN_COUNT | FAIL: $FAIL_COUNT)" "$inner")"
             local b_fin="$(_tui_trunc "$(_t sum_btn_finish)" "$inner")"
@@ -696,11 +732,27 @@ _tui_screen_summary() {
         case "$key" in
             RESIZE) ;;
             CHAR:l|CHAR:L) _tui_toggle_lang ;;
-            UP|CHAR:k) [[ "$has_issues" -eq 1 ]] && btn_sel=0 ;;
-            DOWN|CHAR:j|TAB) [[ "$has_issues" -eq 1 ]] && btn_sel=$(( 1 - btn_sel )) ;;
+            UP|CHAR:k|WHEEL_UP) [[ "$has_issues" -eq 1 ]] && btn_sel=0 ;;
+            DOWN|CHAR:j|TAB|WHEEL_DOWN) [[ "$has_issues" -eq 1 ]] && btn_sel=$(( 1 - btn_sel )) ;;
             CHAR:v|CHAR:V)
                 if [[ "$has_issues" -eq 1 ]]; then
                     _tui_modal_issues
+                fi
+                ;;
+            MOUSE_LEFT)
+                if _tui_topbar_lang_hit "$bw" "$left" 2; then
+                    _tui_toggle_lang
+                elif (( _TUI_MOUSE_X >= left && _TUI_MOUSE_X < left + bw )); then
+                    if [[ "$has_issues" -eq 1 ]]; then
+                        if (( _TUI_MOUSE_Y == sum_btn_row )); then
+                            btn_sel=0
+                            _tui_modal_issues
+                        elif (( _TUI_MOUSE_Y == sum_btn_row + 1 )); then
+                            break
+                        fi
+                    elif (( _TUI_MOUSE_Y == sum_btn_row )); then
+                        break
+                    fi
                 fi
                 ;;
             ENTER|SPACE)
@@ -802,6 +854,7 @@ _tui_screen_uninstall() {
         printf '%s%s├%s┤%s' "$TC_SURF" "$TC_FAIL" "$(_tui_repeat '─' $((bw - 2)))" "$TC_RST"
         r=$((r + 1))
 
+        local u_start_row="$r"
         local idx id rlbl pfx
         for ((idx = 0; idx < utot; idx++)); do
             id="${u_items[$idx]}"
@@ -841,11 +894,20 @@ _tui_screen_uninstall() {
 
         local key
         _tui_read_key; key="$_TUI_KEY"
+        if [[ "$key" == "MOUSE_LEFT" ]]; then
+            if _tui_topbar_lang_hit "$bw" "$left" 2; then
+                _tui_toggle_lang
+                continue
+            elif (( _TUI_MOUSE_Y >= u_start_row && _TUI_MOUSE_Y < u_start_row + utot && _TUI_MOUSE_X >= left && _TUI_MOUSE_X < left + bw )); then
+                cursor=$((_TUI_MOUSE_Y - u_start_row))
+                key="ENTER"
+            fi
+        fi
         local cur_id="${u_items[$cursor]}"
         case "$key" in
             RESIZE) ;;
-            UP|CHAR:k) cursor=$(( (cursor - 1 + utot) % utot )) ;;
-            DOWN|CHAR:j|TAB) cursor=$(( (cursor + 1) % utot )) ;;
+            UP|CHAR:k|WHEEL_UP) cursor=$(( (cursor - 1 + utot) % utot )) ;;
+            DOWN|CHAR:j|TAB|WHEEL_DOWN) cursor=$(( (cursor + 1) % utot )) ;;
             CHAR:l|CHAR:L) _tui_toggle_lang ;;
             ESC|CHAR:q|CHAR:Q) return 1 ;;
             ENTER|SPACE)
@@ -1275,6 +1337,7 @@ _tui_screen_home() {
         printf '%s%s┌%s┐%s' "$TC_SURF" "$TC_BORDER" "$(_tui_repeat '─' $((bw - 2)))" "$TC_RST"
         r=$((r + 1))
 
+        local menu_start_row="$r"
         local i
         for ((i = 0; i < opt_cnt; i++)); do
             local ot="$(_tui_trunc "  ${opt_labels[$i]}" "$inner")"
@@ -1305,13 +1368,21 @@ _tui_screen_home() {
         _tui_read_key; key="$_TUI_KEY"
         case "$key" in
             RESIZE) ;;
-            UP|CHAR:k)       sel=$(( (sel + opt_cnt - 1) % opt_cnt )) ;;
-            DOWN|CHAR:j|TAB) sel=$(( (sel + 1) % opt_cnt )) ;;
+            UP|CHAR:k|WHEEL_UP)       sel=$(( (sel + opt_cnt - 1) % opt_cnt )) ;;
+            DOWN|CHAR:j|TAB|WHEEL_DOWN) sel=$(( (sel + 1) % opt_cnt )) ;;
             CHAR:l|CHAR:L)   _tui_toggle_lang ;;
             CHAR:1) sel=0; key="ENTER" ;;
             CHAR:2) [[ "$opt_cnt" -ge 2 ]] && { sel=1; key="ENTER"; } ;;
             CHAR:3) [[ "$opt_cnt" -ge 3 ]] && { sel=2; key="ENTER"; } ;;
             CHAR:4) [[ "$opt_cnt" -ge 4 ]] && { sel=3; key="ENTER"; } ;;
+            MOUSE_LEFT)
+                if _tui_topbar_lang_hit "$bw" "$left" 2; then
+                    _tui_toggle_lang
+                elif (( _TUI_MOUSE_Y >= menu_start_row && _TUI_MOUSE_Y < menu_start_row + opt_cnt && _TUI_MOUSE_X >= left && _TUI_MOUSE_X < left + bw )); then
+                    sel=$((_TUI_MOUSE_Y - menu_start_row))
+                    key="ENTER"
+                fi
+                ;;
             ESC|CHAR:q|CHAR:Q|QUIT) return 0 ;;
         esac
 
