@@ -5,8 +5,12 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     exit 1
 fi
 
-phase_dotfiles() {
-    log_step "$(_m "Fase 3: Dotfiles genéricos en $HOME" "Phase 3: Generic dotfiles in $HOME")"
+_BACKUP_BASELINE_DONE=0
+
+_create_backup_and_manifest() {
+    if [[ "${_BACKUP_BASELINE_DONE:-0}" -eq 1 ]]; then
+        return 0
+    fi
     if [[ ! -d "$HOME_SRC" ]]; then
         log_fail "$(_m "No se encontró $HOME_SRC" "$HOME_SRC not found")"
         return 1
@@ -15,6 +19,9 @@ phase_dotfiles() {
     mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$HOME/.local/bin"
 
     # Registrar estado previo único en baseline/ + manifest.tsv para --uninstall reversible
+    _snapshot_path ".config/quickshell" "$XDG_CONFIG_HOME/quickshell"
+    _snapshot_path ".config/hypr" "$XDG_CONFIG_HOME/hypr"
+    _snapshot_path ".config/cripertoshell" "$XDG_CONFIG_HOME/cripertoshell"
     (
         shopt -s dotglob nullglob
         for item in "$HOME_SRC/.config/"*; do
@@ -31,7 +38,6 @@ phase_dotfiles() {
             done
         fi
     )
-    _snapshot_path ".config/cripertoshell" "$XDG_CONFIG_HOME/cripertoshell"
     _snapshot_path ".gtkrc-2.0" "$HOME/.gtkrc-2.0"
     _snapshot_path ".local/share/themes/CripertoGTK" "$XDG_DATA_HOME/themes/CripertoGTK"
     _snapshot_path ".local/share/themes/CripertoBridge" "$XDG_DATA_HOME/themes/CripertoBridge"
@@ -39,11 +45,15 @@ phase_dotfiles() {
         _snapshot_path ".local/bin/$cli" "$HOME/.local/bin/$cli"
     done
 
-    # Respaldar dotfiles críticos si ya existen y no son symlinks del instalador
+    # Respaldar dotfiles previos antes de que los repos/pasos escriban en ~/.config
     local backup_dir="$HOME/.config-backup-$(date +%Y%m%d_%H%M%S)"
     local backed_up=0
-    for rel in .config/fastfetch .config/kitty .config/Kvantum .config/qt5ct .config/qt6ct .config/gtk-3.0 .config/gtk-4.0 .config/matugen .config/wal; do
+    local rel
+    for rel in .config/quickshell .config/hypr .config/cripertoshell .config/fastfetch .config/kitty .config/Kvantum .config/qt5ct .config/qt6ct .config/gtk-3.0 .config/gtk-4.0 .config/matugen .config/wal; do
         if [[ -e "$HOME/$rel" ]]; then
+            if [[ ( "$rel" == ".config/quickshell" || "$rel" == ".config/hypr" ) && -d "$HOME/$rel/.git" ]]; then
+                continue
+            fi
             if [[ "$backed_up" -eq 0 ]]; then
                 mkdir -p "$backup_dir"
                 backed_up=1
@@ -52,7 +62,28 @@ phase_dotfiles() {
             cp -a "$HOME/$rel" "$backup_dir/$rel"
         fi
     done
-    [[ "$backed_up" -eq 1 ]] && log_info "$(_m "Respaldo previo guardado en $backup_dir" "Previous backup saved to $backup_dir")"
+    if [[ "$backed_up" -eq 1 ]]; then
+        log_ok "$(_m "Respaldo preventivo guardado en $backup_dir" "Preventive backup saved to $backup_dir")"
+    else
+        log_ok "$(_m "Snapshot baseline registrado (sin configuraciones previas que respaldar)" "Baseline snapshot recorded (no prior configs to back up)")"
+    fi
+    _BACKUP_BASELINE_DONE=1
+}
+
+phase_backup() {
+    log_step "$(_m "Backup previo y snapshot de estado en $HOME" "Preventive backup & baseline snapshot in $HOME")"
+    _create_backup_and_manifest
+}
+
+phase_dotfiles() {
+    log_step "$(_m "Fase 3: Dotfiles genéricos en $HOME" "Phase 3: Generic dotfiles in $HOME")"
+    if [[ ! -d "$HOME_SRC" ]]; then
+        log_fail "$(_m "No se encontró $HOME_SRC" "$HOME_SRC not found")"
+        return 1
+    fi
+
+    mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$HOME/.local/bin"
+    _create_backup_and_manifest || return 1
 
     # Copiar árbol genérico OS/dots -> $HOME (omitir quickshell y hypr porque los gestiona phase_repos)
     (

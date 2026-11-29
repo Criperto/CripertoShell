@@ -149,6 +149,10 @@ _tui_sim_install_pipeline() {
     fi
     _tui_sim_pause
 
+    log_step "$(_m "[DRY-RUN] Backup previo y snapshot de estado en \$HOME" "[DRY-RUN] Preventive backup & baseline snapshot in \$HOME")"
+    log_ok "$(_m "Simulado: snapshot en ~/.local/state/criperto-os/ y respaldo en ~/.config-backup-*" "Simulated: snapshot in ~/.local/state/criperto-os/ & backup in ~/.config-backup-*")"
+    _tui_sim_pause
+
     log_step "$(_m "[DRY-RUN] Fase 2: Repositorios (CripertoShell & Hyprland-config)" "[DRY-RUN] Phase 2: Repositories (CripertoShell & Hyprland-config)")"
     log_ok "$(_m "Simulado: ~/.config/quickshell/CripertoShell (solo árbol CripertoShell + bin/qs-helper)" "Simulated: ~/.config/quickshell/CripertoShell (CripertoShell tree + bin/qs-helper only)")"
     log_ok "$(_m "Simulado: ~/.config/hypr actualizado sin sobrescribir local/*.local.lua" "Simulated: ~/.config/hypr updated without overwriting local/*.local.lua")"
@@ -245,7 +249,7 @@ _tui_run_install_pipeline() {
         return 1
     fi
     if [[ "${TEST_MODE:-0}" -eq 1 ]]; then
-        _tui_start_exec_surface "[TEST] $(_t exec_running)" 9
+        _tui_start_exec_surface "[TEST] $(_t exec_running)" 10
         _tui_sim_install_pipeline
         _tui_finish_exec_surface
         _tui_screen_summary "install" 0 0
@@ -255,13 +259,16 @@ _tui_run_install_pipeline() {
 
     _start_caffeine_inhibit || true
     _tui_prepare_sudo_before_exec
-    _tui_start_exec_surface "$(_t exec_running)" 10
+    _tui_start_exec_surface "$(_t exec_running)" 11
     if [[ "${CAFFEINE_ACTIVE:-0}" -eq 1 ]]; then
         log_ok "$(_m "Modo cafeína activo (suspensión bloqueada durante la instalación)" "Caffeine mode active (auto-suspend inhibited during install)")"
     fi
 
     local irc=0
     phase_pkgs || irc=$?
+    if [[ "$irc" -eq 0 ]]; then
+        phase_backup || irc=$?
+    fi
     if [[ "$irc" -eq 0 ]]; then
         phase_repos || irc=$?
     fi

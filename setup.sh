@@ -278,6 +278,7 @@ main() {
     fi
 
     phase_pkgs
+    phase_backup
     phase_repos
     _configure_hypr_monitors_and_workspaces
     _configure_hypr_input_layout
