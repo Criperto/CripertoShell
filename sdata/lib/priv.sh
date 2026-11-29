@@ -135,7 +135,7 @@ _start_caffeine_inhibit() {
         tick=0
         while kill -0 "$parent_pid" 2>/dev/null; do
             if [[ "$has_ss" -eq 1 && $((tick % 20)) -eq 0 ]]; then
-                gdbus call --session \
+                timeout 2 gdbus call --session \
                     --dest org.freedesktop.ScreenSaver \
                     --object-path /org/freedesktop/ScreenSaver \
                     --method org.freedesktop.ScreenSaver.SimulateUserActivity >/dev/null 2>&1 || true

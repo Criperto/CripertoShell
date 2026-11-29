@@ -65,7 +65,7 @@ respect_DE=true
 scrollable_menu=false
 submenu_delay=150
 no_inactiveness=false
-reduce_menu_opacity=30
+reduce_menu_opacity=42
 click_behavior=0
 contrast=1.00
 dialog_button_layout=0
@@ -174,12 +174,8 @@ frame.expansion=32
 
 [Dock]
 inherits=PanelButtonCommand
-interior.element=dock
-frame.element=dock
-frame.top=1
-frame.bottom=1
-frame.left=1
-frame.right=1
+interior=false
+frame=false
 text.normal.color={{colors.color15.default.hex}}
 
 [DockTitle]

@@ -134,16 +134,16 @@ phase_dotfiles() {
         local has_wifi_hw=0 has_bt_hw=0
         if compgen -G "/sys/class/net/*/wireless" >/dev/null 2>&1; then
             has_wifi_hw=1
-        elif command -v nmcli >/dev/null 2>&1 && nmcli -t -f TYPE dev 2>/dev/null | grep -qiE '^wifi$'; then
+        elif command -v rfkill >/dev/null 2>&1 && timeout 2 rfkill list wifi </dev/null 2>/dev/null | grep -q .; then
             has_wifi_hw=1
-        elif command -v rfkill >/dev/null 2>&1 && rfkill list wifi 2>/dev/null | grep -q .; then
+        elif command -v nmcli >/dev/null 2>&1 && timeout 3 nmcli -t -f TYPE dev </dev/null 2>/dev/null | grep -qiE '^wifi$'; then
             has_wifi_hw=1
         fi
         if compgen -G "/sys/class/bluetooth/*" >/dev/null 2>&1; then
             has_bt_hw=1
-        elif command -v rfkill >/dev/null 2>&1 && rfkill list bluetooth 2>/dev/null | grep -q .; then
+        elif command -v rfkill >/dev/null 2>&1 && timeout 2 rfkill list bluetooth </dev/null 2>/dev/null | grep -q .; then
             has_bt_hw=1
-        elif command -v bluetoothctl >/dev/null 2>&1 && bluetoothctl list 2>/dev/null | grep -q .; then
+        elif command -v bluetoothctl >/dev/null 2>&1 && command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet bluetooth.service 2>/dev/null && timeout 2 bluetoothctl --timeout 1 list </dev/null 2>/dev/null | grep -q .; then
             has_bt_hw=1
         fi
         if [[ "$has_wifi_hw" -eq 0 && "$has_bt_hw" -eq 0 ]]; then
