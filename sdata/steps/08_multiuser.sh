@@ -131,6 +131,9 @@ if [[ -d "$SKEL_DIR" ]]; then
     if [[ ! -f "$XDG_CONFIG_HOME/hypr/hyprland.lua" && ! -f "$XDG_CONFIG_HOME/hypr/hyprland.conf" && -d "$SKEL_DIR/.config/hypr" ]]; then
         _copy_missing_tree "$SKEL_DIR/.config/hypr" "$XDG_CONFIG_HOME/hypr"
     fi
+    if [[ ! -f "$XDG_CONFIG_HOME/hypr/hyprsunset.conf" && -f "$XDG_CONFIG_HOME/hypr/defaults/hyprsunset.conf" ]]; then
+        cp -a --no-preserve=ownership "$XDG_CONFIG_HOME/hypr/defaults/hyprsunset.conf" "$XDG_CONFIG_HOME/hypr/hyprsunset.conf" 2>/dev/null || true
+    fi
     for rel in fastfetch kitty ghostty alacritty foot wezterm matugen mpv fontconfig xdg-desktop-portal xsettingsd Kvantum qt5ct qt6ct gtk-3.0 gtk-4.0 wal; do
         _copy_missing_tree "$SKEL_DIR/.config/$rel" "$XDG_CONFIG_HOME/$rel"
     done
@@ -382,6 +385,8 @@ _stage_skel_tree() {
             --exclude='./local' \
             --exclude='./local/**' \
             --exclude='*.local.lua' \
+            --exclude='./hyprsunset.conf' \
+            --exclude='./conf/hyprsunset.conf' \
             --exclude='./user_settings.lua' \
             --exclude='./monitors.lua' \
             --exclude='./workspaces.lua' \
