@@ -14,10 +14,10 @@ TUI_OPT_MON_IDX=0
 TUI_OPT_GTK4=0
 TUI_OPT_REMBG=1
 TUI_OPT_NOTES=1
+TUI_OPT_NOTES_MODE="bin"
 TUI_OPT_INHERIT_WP=1
 TUI_OPT_SYSWIDE=1
 TUI_OPT_SERVICES=1
-TUI_OPT_HYPR_EXIT=0
 TUI_WIZ_INIT=0
 
 _tui_init_wizard_defaults() {
@@ -48,23 +48,18 @@ _tui_init_wizard_defaults() {
     TUI_OPT_GTK4="$WITH_GTK4_LIVE_CSS"
     TUI_OPT_REMBG=$(( SKIP_REMBG == 1 ? 0 : 1 ))
     TUI_OPT_NOTES=$(( SKIP_NOTES == 1 ? 0 : 1 ))
+    TUI_OPT_NOTES_MODE="${NOTES_PKG_MODE:-bin}"
     TUI_OPT_INHERIT_WP=$(( DEFAULT_WALLPAPER_ONLY == 1 ? 0 : 1 ))
     TUI_OPT_SYSWIDE=$(( NO_SYSTEM_WIDE == 1 ? 0 : 1 ))
     TUI_OPT_SERVICES=$(( SKIP_SERVICES == 1 ? 0 : 1 ))
-    TUI_OPT_HYPR_EXIT=$(( TUI_DIAG_HYPR == 1 && NO_HYPR_EXIT == 0 ? 1 : 0 ))
 }
 
 _tui_apply_wizard_choices() {
     QS_PKG_MODE="$TUI_OPT_QS_MODE"
     if [[ "$SKIP_PKGS" -eq 0 ]]; then
-        TUI_INSTALL_PKGS="$TUI_OPT_INSTALL_PKGS"
-        if [[ "$TUI_OPT_INSTALL_PKGS" -eq 1 ]]; then
-            TUI_PACMAN_SYU="$TUI_OPT_PACMAN_SYU"
-            DO_PACMAN_SYU="$TUI_OPT_PACMAN_SYU"
-        else
-            TUI_PACMAN_SYU=0
-            DO_PACMAN_SYU=0
-        fi
+        TUI_INSTALL_PKGS=1
+        TUI_PACMAN_SYU="$TUI_OPT_PACMAN_SYU"
+        DO_PACMAN_SYU="$TUI_OPT_PACMAN_SYU"
         if [[ "$TUI_DIAG_PARU" -eq 0 ]]; then
             TUI_INSTALL_PARU="$TUI_OPT_INSTALL_PARU"
         fi
@@ -75,6 +70,8 @@ _tui_apply_wizard_choices() {
             WITH_GTK4_LIVE_CSS=0
             TUI_SKIP_GTK4_PROMPT=1
         fi
+    else
+        TUI_INSTALL_PKGS=0
     fi
     if [[ "$TUI_DIAG_MON_COUNT" -gt 1 ]]; then
         TUI_PRIMARY_MON_IDX="$TUI_OPT_MON_IDX"
@@ -85,18 +82,21 @@ _tui_apply_wizard_choices() {
         TUI_INSTALL_REMBG=0
     fi
     if [[ "$SKIP_NOTES" -eq 0 ]]; then
-        TUI_INSTALL_NOTES="$TUI_OPT_NOTES"
+        TUI_INSTALL_NOTES=1
+        NOTES_PKG_MODE="${TUI_OPT_NOTES_MODE:-bin}"
+        TUI_NOTES_MODE="$NOTES_PKG_MODE"
+    else
+        TUI_INSTALL_NOTES=0
     fi
     DEFAULT_WALLPAPER_ONLY=$(( TUI_OPT_INHERIT_WP == 1 ? 0 : 1 ))
-    if [[ "$TUI_OPT_SYSWIDE" -eq 1 ]]; then
-        NO_SYSTEM_WIDE=0
+    if [[ "$NO_SYSTEM_WIDE" -eq 0 ]]; then
+        TUI_OPT_SYSWIDE=1
         TUI_DEPLOY_EXISTING_USERS=1
     else
-        NO_SYSTEM_WIDE=1
+        TUI_OPT_SYSWIDE=0
         TUI_DEPLOY_EXISTING_USERS=0
     fi
-    SKIP_SERVICES=$(( TUI_OPT_SERVICES == 1 ? 0 : 1 ))
-    NO_HYPR_EXIT=$(( TUI_OPT_HYPR_EXIT == 1 ? 0 : 1 ))
+    TUI_OPT_SERVICES=$(( SKIP_SERVICES == 1 ? 0 : 1 ))
 }
 
 _tui_draw_plan_row() {
@@ -218,13 +218,9 @@ _tui_screen_confirm_install() {
         _tui_draw_plan_row "$r" "$left" "$inner" "$(_t conf_k_svc)" "$([[ "$TUI_OPT_SERVICES" -eq 1 ]] && printf '%s' "$b_on" || printf '%s' "$b_off")" "$([[ "$TUI_OPT_SERVICES" -eq 1 ]] && printf '%s' "$TC_OK" || printf '%s' "$TC_MUTED")" "$(_t conf_v_svc)"
         r=$((r + 1))
 
-        if [[ "$TUI_DIAG_HYPR" -eq 1 ]]; then
-            _tui_draw_plan_row "$r" "$left" "$inner" "Hyprland" "$([[ "$TUI_OPT_HYPR_EXIT" -eq 1 ]] && printf '%s' "$b_yes" || printf '%s' "$b_no")" "$([[ "$TUI_OPT_HYPR_EXIT" -eq 1 ]] && printf '%s' "$TC_WARN" || printf '%s' "$TC_MUTED")" "$(_t conf_v_hypr)"
-            r=$((r + 1))
-        fi
-
-        if [[ "$TUI_OPT_NOTES" -eq 1 ]]; then
-            _tui_draw_plan_row "$r" "$left" "$inner" "$(_t conf_k_notes)" "$b_yes" "$TC_OK" "$(_t conf_v_notes)"
+        if [[ "$SKIP_NOTES" -eq 0 && "$TUI_OPT_NOTES" -eq 1 ]]; then
+            local ndesc="$([[ "$TUI_OPT_NOTES_MODE" == "git" ]] && _t conf_v_notes_git || _t conf_v_notes_bin)"
+            _tui_draw_plan_row "$r" "$left" "$inner" "$(_t conf_k_notes)" "[ $TUI_OPT_NOTES_MODE ]" "$TC_OK" "$ndesc"
         else
             _tui_draw_plan_row "$r" "$left" "$inner" "$(_t conf_k_notes)" "$b_no" "$TC_MUTED" "$(_t conf_v_notes_off)"
         fi
@@ -298,17 +294,19 @@ _tui_screen_install_wizard() {
     local cursor=0
 
     while true; do
-        # Build dynamic interactive list
+        # Build dynamic interactive list (required pkgs, multi-user, systemd services & criperto-notes are always enabled)
         local -a item_ids=()
         if [[ "$SKIP_PKGS" -eq 0 ]]; then
-            item_ids+=("qs_mode" "install_pkgs")
-            if [[ "$TUI_OPT_INSTALL_PKGS" -eq 1 ]]; then
-                item_ids+=("pacman_syu")
-            fi
+            item_ids+=("qs_mode" "pacman_syu")
             if [[ "$TUI_DIAG_PARU" -eq 0 ]]; then
                 item_ids+=("install_paru")
             fi
+            if [[ "$SKIP_NOTES" -eq 0 ]]; then
+                item_ids+=("notes_mode")
+            fi
             item_ids+=("gtk4_live")
+        elif [[ "$SKIP_NOTES" -eq 0 ]]; then
+            item_ids+=("notes_mode")
         fi
         if [[ "$TUI_DIAG_MON_COUNT" -gt 1 ]]; then
             item_ids+=("primary_mon")
@@ -316,15 +314,8 @@ _tui_screen_install_wizard() {
         if [[ "$SKIP_REMBG" -eq 0 ]]; then
             item_ids+=("rembg")
         fi
-        if [[ "$SKIP_NOTES" -eq 0 ]]; then
-            item_ids+=("install_notes")
-        fi
         if [[ "$NO_WALLPAPER" -eq 0 ]]; then
             item_ids+=("inherit_wp")
-        fi
-        item_ids+=("system_wide" "services")
-        if [[ "$TUI_DIAG_HYPR" -eq 1 ]]; then
-            item_ids+=("hypr_exit")
         fi
         item_ids+=("act_continue" "act_back")
 
@@ -402,10 +393,6 @@ _tui_screen_install_wizard() {
                     local qdesc="$([[ "$TUI_OPT_QS_MODE" == "git" ]] && _t opt_qs_git || _t opt_qs_bin)"
                     row_label="  $(_t opt_qs): ‹ $qdesc ›"
                     ;;
-                install_pkgs)
-                    prefix="$([[ "$TUI_OPT_INSTALL_PKGS" -eq 1 ]] && printf '[x]' || printf '[ ]')"
-                    row_label="  $prefix $(_t opt_pkgs)"
-                    ;;
                 pacman_syu)
                     prefix="$([[ "$TUI_OPT_PACMAN_SYU" -eq 1 ]] && printf '[x]' || printf '[ ]')"
                     row_label="  $prefix $(_t opt_syu)"
@@ -413,6 +400,10 @@ _tui_screen_install_wizard() {
                 install_paru)
                     prefix="$([[ "$TUI_OPT_INSTALL_PARU" -eq 1 ]] && printf '[x]' || printf '[ ]')"
                     row_label="  $prefix $(_t opt_paru)"
+                    ;;
+                notes_mode)
+                    local ndesc="$([[ "$TUI_OPT_NOTES_MODE" == "git" ]] && _t opt_notes_git || _t opt_notes_bin)"
+                    row_label="  $(_t opt_notes_mode): ‹ $ndesc ›"
                     ;;
                 primary_mon)
                     local _mn _mw _mh _mhz _msc _mx _my _mpri
@@ -437,29 +428,9 @@ _tui_screen_install_wizard() {
                         row_label="  $prefix $(_t opt_rembg)"
                     fi
                     ;;
-                install_notes)
-                    prefix="$([[ "$TUI_OPT_NOTES" -eq 1 ]] && printf '[x]' || printf '[ ]')"
-                    if [[ "$TUI_DIAG_NOTES" -eq 1 ]]; then
-                        row_label="  $prefix $(_t opt_notes_done)"
-                    else
-                        row_label="  $prefix $(_t opt_notes)"
-                    fi
-                    ;;
                 inherit_wp)
                     prefix="$([[ "$TUI_OPT_INHERIT_WP" -eq 1 ]] && printf '[x]' || printf '[ ]')"
                     row_label="  $prefix $(_t opt_wp)"
-                    ;;
-                system_wide)
-                    prefix="$([[ "$TUI_OPT_SYSWIDE" -eq 1 ]] && printf '[x]' || printf '[ ]')"
-                    row_label="  $prefix $(_t opt_sys)"
-                    ;;
-                services)
-                    prefix="$([[ "$TUI_OPT_SERVICES" -eq 1 ]] && printf '[x]' || printf '[ ]')"
-                    row_label="  $prefix $(_t opt_svc)"
-                    ;;
-                hypr_exit)
-                    prefix="$([[ "$TUI_OPT_HYPR_EXIT" -eq 1 ]] && printf '[x]' || printf '[ ]')"
-                    row_label="  $prefix $(_t opt_hypr)"
                     ;;
                 act_continue)
                     is_btn=1
@@ -545,9 +516,16 @@ _tui_screen_install_wizard() {
                         QS_PKG_MODE="$TUI_OPT_QS_MODE"
                         _tui_refresh_pkg_preview
                         ;;
-                    install_pkgs) TUI_OPT_INSTALL_PKGS=$((1 - TUI_OPT_INSTALL_PKGS)) ;;
                     pacman_syu)   TUI_OPT_PACMAN_SYU=$((1 - TUI_OPT_PACMAN_SYU)) ;;
                     install_paru) TUI_OPT_INSTALL_PARU=$((1 - TUI_OPT_INSTALL_PARU)) ;;
+                    notes_mode)
+                        if [[ "$TUI_OPT_NOTES_MODE" == "bin" ]]; then
+                            TUI_OPT_NOTES_MODE="git"
+                        else
+                            TUI_OPT_NOTES_MODE="bin"
+                        fi
+                        NOTES_PKG_MODE="$TUI_OPT_NOTES_MODE"
+                        ;;
                     primary_mon)
                         if [[ "$key" == "LEFT" ]]; then
                             TUI_OPT_MON_IDX=$(( (TUI_OPT_MON_IDX - 1 + TUI_DIAG_MON_COUNT) % TUI_DIAG_MON_COUNT ))
@@ -561,13 +539,7 @@ _tui_screen_install_wizard() {
                     rembg)
                         [[ "$TUI_DIAG_REMBG" -eq 0 ]] && TUI_OPT_REMBG=$((1 - TUI_OPT_REMBG))
                         ;;
-                    install_notes)
-                        TUI_OPT_NOTES=$((1 - TUI_OPT_NOTES))
-                        ;;
                     inherit_wp)  TUI_OPT_INHERIT_WP=$((1 - TUI_OPT_INHERIT_WP)) ;;
-                    system_wide) TUI_OPT_SYSWIDE=$((1 - TUI_OPT_SYSWIDE)) ;;
-                    services)    TUI_OPT_SERVICES=$((1 - TUI_OPT_SERVICES)) ;;
-                    hypr_exit)   TUI_OPT_HYPR_EXIT=$((1 - TUI_OPT_HYPR_EXIT)) ;;
                     act_continue)
                         if [[ "$key" == "ENTER" || "$key" == "SPACE" ]]; then
                             _tui_apply_wizard_choices
@@ -591,11 +563,91 @@ _tui_screen_install_wizard() {
     done
 }
 
+_tui_detect_logout_context() {
+    local mode="${1:-install}"
+    local ask_hypr="${2:-0}"
+    if [[ "$mode" == "verify" ]]; then
+        printf 'none'
+        return 0
+    fi
+    if [[ "$mode" == "uninstall" ]]; then
+        if [[ "$ask_hypr" -eq 1 && -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] && command -v hyprctl >/dev/null 2>&1; then
+            printf 'hyprland'
+        else
+            printf 'none'
+        fi
+        return 0
+    fi
+    if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] && command -v hyprctl >/dev/null 2>&1; then
+        printf 'hyprland'
+        return 0
+    fi
+    if [[ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]] && [[ "${XDG_SESSION_TYPE:-}" != "tty" ]]; then
+        printf 'desktop'
+        return 0
+    fi
+    printf 'none'
+}
+
+_tui_perform_session_logout() {
+    if [[ "${TEST_MODE:-0}" -eq 1 ]]; then
+        return 0
+    fi
+    _tui_cleanup
+    if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] && command -v hyprctl >/dev/null 2>&1; then
+        hyprctl dispatch exit >/dev/null 2>&1 || true
+        return 0
+    fi
+    local de_hint="${XDG_CURRENT_DESKTOP:-}:${DESKTOP_SESSION:-}"
+    case "${de_hint,,}" in
+        *kde*|*plasma*)
+            if command -v qdbus6 >/dev/null 2>&1; then
+                qdbus6 org.kde.Shutdown /Shutdown logout >/dev/null 2>&1 && return 0
+            elif command -v qdbus >/dev/null 2>&1; then
+                qdbus org.kde.Shutdown /Shutdown logout >/dev/null 2>&1 && return 0
+            fi
+            ;;
+        *gnome*)
+            if command -v gnome-session-quit >/dev/null 2>&1; then
+                gnome-session-quit --logout --no-prompt >/dev/null 2>&1 && return 0
+            fi
+            ;;
+        *xfce*)
+            if command -v xfce4-session-logout >/dev/null 2>&1; then
+                xfce4-session-logout --logout >/dev/null 2>&1 && return 0
+            fi
+            ;;
+        *sway*)
+            if command -v swaymsg >/dev/null 2>&1; then
+                swaymsg exit >/dev/null 2>&1 && return 0
+            fi
+            ;;
+    esac
+    if command -v loginctl >/dev/null 2>&1; then
+        local sid="${XDG_SESSION_ID:-}"
+        if [[ -z "$sid" ]]; then
+            sid="$(loginctl show-user "$(id -un)" -p Display --value 2>/dev/null || true)"
+        fi
+        if [[ -n "$sid" ]]; then
+            loginctl terminate-session "$sid" >/dev/null 2>&1 || true
+        fi
+    fi
+}
+
 _tui_screen_summary() {
     local mode="${1:-install}"
     local rc="${2:-0}"
     local ask_hypr="${3:-0}"
-    local btn_sel=0
+    local logout_ctx
+    logout_ctx="$(_tui_detect_logout_context "$mode" "$ask_hypr")"
+    local has_issues=0
+    if [[ "$((WARN_COUNT + FAIL_COUNT))" -gt 0 || "${#_LOG_WARNS[@]}" -gt 0 || "${#_LOG_FAILS[@]}" -gt 0 ]]; then
+        has_issues=1
+    fi
+    local focus_zone=0   # 0 = issues row (solo si has_issues=1), 1 = barra de botones
+    [[ "$has_issues" -eq 0 ]] && focus_zone=1
+    local act_sel=0
+    local sim_note=""
 
     _tui_enter_alt_screen
     while true; do
@@ -665,105 +717,162 @@ _tui_screen_summary() {
         printf '%s%s└%s┘%s' "$TC_SURF" "$hcol" "$(_tui_repeat '─' $((bw - 2)))" "$TC_RST"
         r=$((r + 2))
 
-        if [[ "$ask_hypr" -eq 1 && "$TUI_DIAG_HYPR" -eq 1 && "$NO_HYPR_EXIT" -eq 0 ]]; then
-            _tui_disable_mouse
-            local wait_s="${HYPR_EXIT_WAIT_SECONDS:-10}"
-            local sec k="" rrc=0 cancelled=0
-            for ((sec = wait_s; sec > 0; sec--)); do
-                local cmsg="$(printf "$(_t sum_hypr_cd)" "$sec")"
-                cmsg="$(_tui_trunc "$cmsg" "$inner")"
-                _tui_goto "$r" "$left"
-                printf '%s %s%s %s' "$TC_ACC_BG$TC_INK$TC_BOLD" "$cmsg" "$(_tui_repeat ' ' $((bw - 2 - ${#cmsg})))" "$TC_RST"
-                _tui_draw_footer_bar "$bw" "$left" "$(_t nav_sum)"
-                k=""
-                rrc=0
-                IFS= read -rsn1 -t 1 k || rrc=$?
-                if [[ "$rrc" -eq 0 ]]; then
-                    if [[ "$k" == "" || "$k" == $'\n' || "$k" == $'\r' ]]; then
-                        break
-                    else
-                        cancelled=1
-                        break
-                    fi
-                fi
-            done
-            _tui_enable_mouse
-            if [[ "$cancelled" -eq 0 ]]; then
-                _tui_leave_alt_screen
-                hyprctl dispatch exit >/dev/null 2>&1 || true
-                return 0
+        local issues_row=-1
+        local act_row="$r"
+        if [[ "$has_issues" -eq 1 ]]; then
+            issues_row="$r"
+            act_row=$((r + 2))
+            local b_iss="$(_tui_trunc "$(_t sum_btn_issues) (WARN: $WARN_COUNT | FAIL: $FAIL_COUNT)" "$inner")"
+            _tui_goto "$issues_row" "$left"
+            if [[ "$focus_zone" -eq 0 ]]; then
+                printf '%s %s%s %s' "$TC_ACC_BG$TC_INK$TC_BOLD" "$b_iss" "$(_tui_repeat ' ' $((inner - ${#b_iss})))" "$TC_RST"
             else
-                ask_hypr=0
-                local kmsg="$(_tui_trunc "$(_t sum_hypr_keep)" "$inner")"
-                _tui_goto "$r" "$left"
-                printf '%s%s%s%s' "$TC_BG$TC_MUTED" "$kmsg" "$(_tui_repeat ' ' $((bw - ${#kmsg})))" "$TC_RST"
+                printf '%s  %s%s%s' "$TC_ELEV$TC_TXT" "$b_iss" "$(_tui_repeat ' ' $((inner - ${#b_iss} - 1)))" "$TC_RST"
             fi
         fi
 
-        local has_issues=0
-        if [[ "$((WARN_COUNT + FAIL_COUNT))" -gt 0 || "${#_LOG_WARNS[@]}" -gt 0 || "${#_LOG_FAILS[@]}" -gt 0 ]]; then
-            has_issues=1
-        fi
+        # Definir botones de acción finales según entorno:
+        # - Dentro de Hyprland: [Enter] Cerrar sesión (primario) + Mantener sesión (secundario)
+        # - Otro DE/WM:         [Enter] Continuar (primario) + Cerrar sesión al lado (secundario)
+        # - TTY / Verificación: [Enter] Continuar
+        local b0_label="" b0_act="" b1_label="" b1_act="" has_second=0
+        case "$logout_ctx" in
+            hyprland)
+                b0_label="  $(_t press_enter_logout)  "
+                b0_act="logout"
+                b1_label="  $(_t btn_keep_session)  "
+                b1_act="keep"
+                has_second=1
+                ;;
+            desktop)
+                b0_label="  $(_t press_enter)  "
+                b0_act="keep"
+                b1_label="  $(_t btn_logout_de)  "
+                b1_act="logout"
+                has_second=1
+                ;;
+            *)
+                b0_label="  $(_t press_enter)  "
+                b0_act="keep"
+                has_second=0
+                act_sel=0
+                ;;
+        esac
 
-        local sum_btn_row=$((r + 1))
-        if [[ "$has_issues" -eq 1 ]]; then
-            local b_iss="$(_tui_trunc "$(_t sum_btn_issues) (WARN: $WARN_COUNT | FAIL: $FAIL_COUNT)" "$inner")"
-            local b_fin="$(_tui_trunc "$(_t sum_btn_finish)" "$inner")"
-            local bi blabel
-            for bi in 0 1; do
-                blabel="$([[ "$bi" -eq 0 ]] && printf '%s' "$b_iss" || printf '%s' "$b_fin")"
-                _tui_goto "$((r + 1 + bi))" "$left"
-                if [[ "$btn_sel" -eq "$bi" ]]; then
-                    printf '%s %s%s %s' "$TC_ACC_BG$TC_INK$TC_BOLD" "$blabel" "$(_tui_repeat ' ' $((inner - ${#blabel})))" "$TC_RST"
-                else
-                    printf '%s  %s%s%s' "$TC_ELEV$TC_TXT" "$blabel" "$(_tui_repeat ' ' $((inner - ${#blabel} - 1)))" "$TC_RST"
-                fi
-            done
-            _tui_draw_footer_bar "$bw" "$left" "$(_t nav_sum_issues)"
+        if [[ "$has_second" -eq 1 ]]; then
+            local max_b0=$((bw - ${#b1_label} - 3))
+            [[ "$max_b0" -lt 16 ]] && max_b0=16
+            b0_label="$(_tui_trunc "$b0_label" "$max_b0")"
         else
-            local ptxt="  $(_t press_enter)"
-            _tui_goto "$((r + 1))" "$left"
-            printf '%s%s%s' "$TC_ACC_BG$TC_INK$TC_BOLD" "$ptxt" " $(_tui_repeat ' ' 2)$TC_RST"
-            _tui_draw_footer_bar "$bw" "$left" "$(_t nav_sum)"
+            b0_label="$(_tui_trunc "$b0_label" "$bw")"
         fi
 
+        local b0_x="$left"
+        local b0_w="${#b0_label}"
+        local b1_x=$((left + b0_w + 2))
+        local b1_w="${#b1_label}"
+
+        _tui_goto "$act_row" "$b0_x"
+        if [[ "$focus_zone" -eq 1 && "$act_sel" -eq 0 ]]; then
+            printf '%s%s%s' "$TC_ACC_BG$TC_INK$TC_BOLD" "$b0_label" "$TC_RST"
+        else
+            printf '%s%s%s' "$TC_ELEV$TC_TXT" "$b0_label" "$TC_RST"
+        fi
+
+        if [[ "$has_second" -eq 1 ]]; then
+            _tui_goto "$act_row" "$b1_x"
+            if [[ "$focus_zone" -eq 1 && "$act_sel" -eq 1 ]]; then
+                printf '%s%s%s' "$TC_ACC_BG$TC_INK$TC_BOLD" "$b1_label" "$TC_RST"
+            else
+                printf '%s%s%s' "$TC_ELEV$TC_TXT" "$b1_label" "$TC_RST"
+            fi
+        fi
+
+        if [[ -n "$sim_note" ]]; then
+            local sn="$(_tui_trunc "$sim_note" "$inner")"
+            _tui_goto "$((act_row + 2))" "$left"
+            printf '%s%s%s' "$TC_WARN$TC_BOLD" "$sn" "$TC_RST"
+        fi
+
+        _tui_draw_footer_bar "$bw" "$left" "$([[ "$has_issues" -eq 1 ]] && _t nav_sum_issues || _t nav_sum)"
+
+        local chosen_act=""
         local key
         _tui_read_key; key="$_TUI_KEY"
         case "$key" in
             RESIZE) ;;
             CHAR:l|CHAR:L) _tui_toggle_lang ;;
-            UP|CHAR:k|WHEEL_UP) [[ "$has_issues" -eq 1 ]] && btn_sel=0 ;;
-            DOWN|CHAR:j|TAB|WHEEL_DOWN) [[ "$has_issues" -eq 1 ]] && btn_sel=$(( 1 - btn_sel )) ;;
-            CHAR:v|CHAR:V)
-                if [[ "$has_issues" -eq 1 ]]; then
-                    _tui_modal_issues
+            UP|CHAR:k|WHEEL_UP)
+                [[ "$has_issues" -eq 1 ]] && focus_zone=0
+                ;;
+            DOWN|CHAR:j|WHEEL_DOWN)
+                focus_zone=1
+                ;;
+            LEFT|CHAR:h)
+                if [[ "$focus_zone" -eq 1 && "$has_second" -eq 1 ]]; then
+                    act_sel=0
                 fi
+                ;;
+            RIGHT)
+                if [[ "$focus_zone" -eq 1 && "$has_second" -eq 1 ]]; then
+                    act_sel=1
+                fi
+                ;;
+            TAB)
+                if [[ "$has_issues" -eq 1 && "$focus_zone" -eq 0 ]]; then
+                    focus_zone=1; act_sel=0
+                elif [[ "$has_second" -eq 1 && "$act_sel" -eq 0 ]]; then
+                    focus_zone=1; act_sel=1
+                else
+                    if [[ "$has_issues" -eq 1 ]]; then
+                        focus_zone=0
+                    else
+                        act_sel=0
+                    fi
+                fi
+                ;;
+            CHAR:v|CHAR:V)
+                [[ "$has_issues" -eq 1 ]] && _tui_modal_issues
                 ;;
             MOUSE_LEFT)
                 if _tui_topbar_lang_hit "$bw" "$left" 2; then
                     _tui_toggle_lang
-                elif (( _TUI_MOUSE_X >= left && _TUI_MOUSE_X < left + bw )); then
-                    if [[ "$has_issues" -eq 1 ]]; then
-                        if (( _TUI_MOUSE_Y == sum_btn_row )); then
-                            btn_sel=0
-                            _tui_modal_issues
-                        elif (( _TUI_MOUSE_Y == sum_btn_row + 1 )); then
-                            break
-                        fi
-                    elif (( _TUI_MOUSE_Y == sum_btn_row )); then
-                        break
+                elif [[ "$has_issues" -eq 1 && "$_TUI_MOUSE_Y" -eq "$issues_row" ]] && (( _TUI_MOUSE_X >= left && _TUI_MOUSE_X < left + bw )); then
+                    focus_zone=0
+                    _tui_modal_issues
+                elif (( _TUI_MOUSE_Y == act_row )); then
+                    if (( _TUI_MOUSE_X >= b0_x && _TUI_MOUSE_X < b0_x + b0_w )); then
+                        focus_zone=1; act_sel=0
+                        chosen_act="$b0_act"
+                    elif [[ "$has_second" -eq 1 ]] && (( _TUI_MOUSE_X >= b1_x && _TUI_MOUSE_X < b1_x + b1_w )); then
+                        focus_zone=1; act_sel=1
+                        chosen_act="$b1_act"
                     fi
                 fi
                 ;;
             ENTER|SPACE)
-                if [[ "$has_issues" -eq 1 && "$btn_sel" -eq 0 ]]; then
+                if [[ "$has_issues" -eq 1 && "$focus_zone" -eq 0 ]]; then
                     _tui_modal_issues
                 else
-                    break
+                    chosen_act="$([[ "$act_sel" -eq 1 && "$has_second" -eq 1 ]] && printf '%s' "$b1_act" || printf '%s' "$b0_act")"
                 fi
                 ;;
-            ESC|CHAR:q|CHAR:Q|QUIT) break ;;
+            ESC|CHAR:q|CHAR:Q|QUIT)
+                chosen_act="keep"
+                ;;
         esac
+
+        if [[ "$chosen_act" == "logout" ]]; then
+            if [[ "${TEST_MODE:-0}" -eq 1 ]]; then
+                sim_note="$(_t sum_logout_sim)"
+            else
+                _tui_leave_alt_screen
+                _tui_perform_session_logout
+                return 0
+            fi
+        elif [[ "$chosen_act" == "keep" ]]; then
+            break
+        fi
     done
     _tui_leave_alt_screen
 }

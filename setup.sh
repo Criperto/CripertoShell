@@ -14,6 +14,7 @@ PATHS_FILE="$SCRIPT_DIR/sdata/manifests/dots.txt"
 
 QUICKSHELL_REPO="${QUICKSHELL_REPO:-https://github.com/Criperto/Quickshell-config.git}"
 HYPRLAND_REPO="${HYPRLAND_REPO:-https://github.com/Criperto/Hyprland-config.git}"
+NOTES_REPO="${NOTES_REPO:-https://github.com/Criperto/notes.git}"
 REPO_BRANCH="${REPO_BRANCH:-main}"
 
 XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
@@ -37,6 +38,7 @@ SKIP_SERVICES="${SKIP_SERVICES:-0}"
 NO_WALLPAPER="${NO_WALLPAPER:-0}"
 DEFAULT_WALLPAPER_ONLY="${DEFAULT_WALLPAPER_ONLY:-0}"
 QS_PKG_MODE="${QS_PKG_MODE:-}"
+NOTES_PKG_MODE="${NOTES_PKG_MODE:-}"
 SKIP_REMBG="${SKIP_REMBG:-0}"
 SKIP_NOTES="${SKIP_NOTES:-0}"
 NO_SYSTEM_WIDE="${NO_SYSTEM_WIDE:-0}"
@@ -57,6 +59,7 @@ TUI_SKIP_GTK4_PROMPT="${TUI_SKIP_GTK4_PROMPT:-0}"
 TUI_PRIMARY_MON_IDX="${TUI_PRIMARY_MON_IDX:-}"
 TUI_INSTALL_REMBG="${TUI_INSTALL_REMBG:-}"
 TUI_INSTALL_NOTES="${TUI_INSTALL_NOTES:-}"
+TUI_NOTES_MODE="${TUI_NOTES_MODE:-}"
 TUI_DEPLOY_EXISTING_USERS="${TUI_DEPLOY_EXISTING_USERS:-}"
 TUI_UNINSTALL_CONFIRMED="${TUI_UNINSTALL_CONFIRMED:-0}"
 TUI_UNINSTALL_GTK4_DECIDED="${TUI_UNINSTALL_GTK4_DECIDED:-0}"
@@ -100,6 +103,8 @@ Opciones:
       --skip-pkgs     Omite instalación de paquetes (sdata/manifests/packages.txt)
       --qs-bin        Usa quickshell precompilado desde repositorios pacman
       --qs-git        Compila aur/quickshell-git desde AUR
+      --notes-bin     Instala criperto-notes precompilada desde GitHub Releases
+      --notes-git     Clona y compila criperto-notes al final de todos los pasos
       --skip-clone    Omite git clone/pull de Quickshell-config y Hyprland-config
       --skip-services Omite habilitación de servicios systemd (NetworkManager, bluetooth, etc.)
       --skip-rembg    Omite la configuración interactiva de rembg para el Lockscreen
@@ -120,6 +125,7 @@ Variables opcionales:
   HYPRLAND_REPO       URL git de Hyprland-config (default: $HYPRLAND_REPO)
   REPO_BRANCH         Rama a clonar/actualizar (default: $REPO_BRANCH)
   QS_PKG_MODE         Modo de paquete Quickshell: bin | git
+  NOTES_PKG_MODE      Modo de instalación criperto-notes: bin | git
 EOF
     else
         cat <<EOF
@@ -136,6 +142,8 @@ Options:
       --skip-pkgs     Skip package installation (sdata/manifests/packages.txt)
       --qs-bin        Use prebuilt quickshell from pacman repositories
       --qs-git        Build aur/quickshell-git from AUR
+      --notes-bin     Install prebuilt criperto-notes from GitHub Releases
+      --notes-git     Clone and compile criperto-notes at the very end of setup
       --skip-clone    Skip git clone/pull for Quickshell-config and Hyprland-config
       --skip-services Skip enabling systemd services (NetworkManager, bluetooth, etc.)
       --skip-rembg    Skip rembg Lockscreen setup
@@ -156,6 +164,7 @@ Optional environment variables:
   HYPRLAND_REPO       Git URL for Hyprland-config (default: $HYPRLAND_REPO)
   REPO_BRANCH         Branch to clone/pull (default: $REPO_BRANCH)
   QS_PKG_MODE         Quickshell package mode: bin | git
+  NOTES_PKG_MODE      criperto-notes install mode: bin | git
 EOF
     fi
 }
@@ -174,6 +183,8 @@ _parse_args() {
             --skip-pkgs)        SKIP_PKGS=1; shift ;;
             --qs-bin)           QS_PKG_MODE="bin"; shift ;;
             --qs-git)           QS_PKG_MODE="git"; shift ;;
+            --notes-bin)        NOTES_PKG_MODE="bin"; shift ;;
+            --notes-git)        NOTES_PKG_MODE="git"; shift ;;
             --skip-clone)       SKIP_CLONE=1; shift ;;
             --skip-services)    SKIP_SERVICES=1; shift ;;
             --skip-rembg)       SKIP_REMBG=1; shift ;;
@@ -289,8 +300,10 @@ main() {
     local verify_rc=0
     phase_verify || verify_rc=$?
     phase_rembg || true
+    if [[ "${NOTES_PKG_MODE:-bin}" == "git" && "${SKIP_NOTES:-0}" -eq 0 ]]; then
+        phase_notes_git || true
+    fi
     _print_session_notice
-    _prompt_hyprland_session_restart "$verify_rc"
     return "$verify_rc"
 }
 

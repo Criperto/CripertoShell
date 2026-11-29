@@ -142,10 +142,12 @@ _tui_sim_install_pipeline() {
             log_info "$(_m "Simulado: gtk4-live-css omitido (se conserva gtk4 oficial)" "Simulated: gtk4-live-css skipped (keeping official gtk4)")"
         fi
     fi
-    if [[ "${TUI_INSTALL_NOTES:-1}" -eq 1 ]]; then
-        log_ok "$(_m "Simulado: criperto-notes instalada y fijada como app predeterminada (.md, .txt, texto)" "Simulated: criperto-notes installed and set as default app (.md, .txt, text)")"
-    else
+    if [[ "${SKIP_NOTES:-0}" -eq 1 || "${TUI_INSTALL_NOTES:-1}" -eq 0 ]]; then
         log_info "$(_m "Simulado: criperto-notes omitida" "Simulated: criperto-notes skipped")"
+    elif [[ "${NOTES_PKG_MODE:-${TUI_OPT_NOTES_MODE:-bin}}" == "git" ]]; then
+        log_info "$(_m "Simulado: criperto-notes se compilará al final de todos los pasos (tras rembg)" "Simulated: criperto-notes scheduled to compile at the very end (after rembg)")"
+    else
+        log_ok "$(_m "Simulado: criperto-notes precompilada de GitHub Releases + predeterminada .md/.txt" "Simulated: criperto-notes prebuilt from GitHub Releases + default .md/.txt")"
     fi
     _tui_sim_pause
 
@@ -205,6 +207,12 @@ _tui_sim_install_pipeline() {
         log_info "$(_m "Simulado: setup rembg omitido" "Simulated: rembg setup skipped")"
     fi
     _tui_sim_pause
+
+    if [[ "${SKIP_NOTES:-0}" -eq 0 && "${NOTES_PKG_MODE:-${TUI_OPT_NOTES_MODE:-bin}}" == "git" ]]; then
+        log_step "$(_m "[DRY-RUN] Fase final extra: Compilando criperto-notes desde repo" "[DRY-RUN] Extra final phase: Compiling criperto-notes from repo")"
+        log_ok "$(_m "Simulado: git clone + cargo build --release + build-arch.sh + pacman -U" "Simulated: git clone + cargo build --release + build-arch.sh + pacman -U")"
+        _tui_sim_pause
+    fi
     return 0
 }
 
@@ -249,7 +257,9 @@ _tui_run_install_pipeline() {
         return 1
     fi
     if [[ "${TEST_MODE:-0}" -eq 1 ]]; then
-        _tui_start_exec_surface "[TEST] $(_t exec_running)" 10
+        local dry_total=10
+        [[ "${SKIP_NOTES:-0}" -eq 0 && "${NOTES_PKG_MODE:-${TUI_OPT_NOTES_MODE:-bin}}" == "git" ]] && dry_total=11
+        _tui_start_exec_surface "[TEST] $(_t exec_running)" "$dry_total"
         _tui_sim_install_pipeline
         _tui_finish_exec_surface
         _tui_screen_summary "install" 0 0
@@ -259,7 +269,9 @@ _tui_run_install_pipeline() {
 
     _start_caffeine_inhibit || true
     _tui_prepare_sudo_before_exec
-    _tui_start_exec_surface "$(_t exec_running)" 11
+    local real_total=11
+    [[ "${SKIP_NOTES:-0}" -eq 0 && "${NOTES_PKG_MODE:-bin}" == "git" ]] && real_total=12
+    _tui_start_exec_surface "$(_t exec_running)" "$real_total"
     if [[ "${CAFFEINE_ACTIVE:-0}" -eq 1 ]]; then
         log_ok "$(_m "Modo cafeína activo (suspensión bloqueada durante la instalación)" "Caffeine mode active (auto-suspend inhibited during install)")"
     fi
@@ -285,11 +297,13 @@ _tui_run_install_pipeline() {
     [[ "$irc" -ne 0 ]] && verify_rc="$irc"
     if [[ "$irc" -eq 0 ]]; then
         phase_rembg || true
+        if [[ "${SKIP_NOTES:-0}" -eq 0 && "${NOTES_PKG_MODE:-bin}" == "git" ]]; then
+            phase_notes_git || true
+        fi
     fi
 
     _tui_finish_exec_surface
-    local ask_exit=$(( TUI_OPT_HYPR_EXIT == 1 ? 1 : 0 ))
-    _tui_screen_summary "install" "$verify_rc" "$ask_exit"
+    _tui_screen_summary "install" "$verify_rc" 0
     _print_session_notice
     return "$verify_rc"
 }

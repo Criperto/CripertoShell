@@ -36,6 +36,8 @@ phase_verify() {
 
     if command -v criperto-notes >/dev/null 2>&1; then
         log_ok "$(_m "Aplicación disponible: criperto-notes" "Application available: criperto-notes")"
+    elif [[ "${NOTES_PKG_MODE:-bin}" == "git" && "${SKIP_NOTES:-0}" -eq 0 ]]; then
+        log_info "$(_m "criperto-notes se compilará desde el repo al final (tras rembg)" "criperto-notes will be compiled from repo at the end (after rembg)")"
     else
         log_warn "$(_m "Aplicación opcional faltante: criperto-notes" "Optional app missing: criperto-notes")"
     fi

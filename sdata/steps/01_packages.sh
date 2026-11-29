@@ -431,20 +431,12 @@ _set_criperto_notes_default_mime() {
 }
 
 _install_criperto_notes() {
-    if [[ "${SKIP_NOTES:-0}" -eq 1 || "${TUI_INSTALL_NOTES:-}" == "0" ]]; then
+    if [[ "${SKIP_NOTES:-0}" -eq 1 || "${TUI_INSTALL_NOTES:-1}" == "0" ]]; then
         log_info "$(_m "criperto-notes y asociación MIME omitidas por configuración" "criperto-notes and MIME association skipped by configuration")"
         return 0
     fi
-
-    local notes_choice=0
-    if [[ "${TUI_INSTALL_NOTES:-}" == "1" ]]; then
-        notes_choice=1
-    elif confirm "$(_m "¿Instalar criperto-notes y configurarla como app predeterminada para .md, .txt y texto?" "Install criperto-notes and set it as default app for .md, .txt & plain text?")" "Y"; then
-        notes_choice=1
-    fi
-
-    if [[ "$notes_choice" -ne 1 ]]; then
-        log_info "$(_m "criperto-notes omitida por el usuario" "criperto-notes skipped by user")"
+    if [[ "${NOTES_PKG_MODE:-bin}" == "git" ]]; then
+        log_info "$(_m "criperto-notes se clonará y compilará al final de todos los pasos (tras rembg)" "criperto-notes will be cloned and compiled at the end of all steps (after rembg)")"
         return 0
     fi
 
@@ -504,6 +496,69 @@ _install_criperto_notes() {
         log_warn "$(_m "Falló 'pacman -U' para criperto-notes" "'pacman -U' failed for criperto-notes")"
     fi
     rm -rf "$tmp_dir"
+}
+
+_install_criperto_notes_from_git() {
+    if [[ "${SKIP_NOTES:-0}" -eq 1 || "${TUI_INSTALL_NOTES:-1}" == "0" ]]; then
+        return 0
+    fi
+
+    _init_privilege_escalation || return 1
+
+    log_info "$(_m "Instalando dependencias de compilación para criperto-notes (git, rust, clang, cmake, zstd)..." "Installing build dependencies for criperto-notes (git, rust, clang, cmake, zstd)...")"
+    if ! _sudo pacman -S --needed --noconfirm git rust clang cmake zstd; then
+        log_warn "$(_m "No se pudieron instalar las dependencias de compilación de criperto-notes" "Could not install criperto-notes build dependencies")"
+        return 0
+    fi
+
+    local repo_url="${NOTES_REPO:-https://github.com/Criperto/notes.git}"
+    local build_dir="$XDG_CACHE_HOME/criperto-notes-src"
+    rm -rf "$build_dir"
+    mkdir -p "$(dirname "$build_dir")"
+
+    log_info "$(_m "Clonando $repo_url en $build_dir..." "Cloning $repo_url into $build_dir...")"
+    if ! GIT_TERMINAL_PROMPT=0 git clone --depth=1 "$repo_url" "$build_dir"; then
+        rm -rf "$build_dir"
+        log_warn "$(_m "No se pudo clonar $repo_url (¿sin conexión?)" "Failed to clone $repo_url (offline?)")"
+        return 0
+    fi
+
+    local build_rc=0
+    log_info "$(_m "Compilando criperto-notes desde fuente (cargo build --release --locked)..." "Compiling criperto-notes from source (cargo build --release --locked)...")"
+    (
+        cd "$build_dir"
+        cargo build --release --locked && bash packaging/arch/build-arch.sh
+    ) || build_rc=$?
+
+    if [[ "$build_rc" -ne 0 ]]; then
+        rm -rf "$build_dir"
+        log_warn "$(_m "Falló la compilación de criperto-notes desde fuente" "Building criperto-notes from source failed")"
+        return 0
+    fi
+
+    local -a built_pkgs=()
+    while IFS= read -r -d '' p; do
+        built_pkgs+=("$p")
+    done < <(find "$build_dir/dist" -maxdepth 1 -type f -name 'criperto-notes-*.pkg.tar.zst' -print0 2>/dev/null)
+
+    if [[ "${#built_pkgs[@]}" -eq 0 ]]; then
+        rm -rf "$build_dir"
+        log_warn "$(_m "No se generó paquete .pkg.tar.zst tras compilar criperto-notes" "No .pkg.tar.zst package produced after building criperto-notes")"
+        return 0
+    fi
+
+    if _sudo pacman -U --noconfirm "${built_pkgs[@]}"; then
+        log_ok "$(_m "criperto-notes compilado e instalado correctamente desde fuente" "criperto-notes compiled and installed cleanly from source")"
+        _set_criperto_notes_default_mime
+    else
+        log_warn "$(_m "Falló 'pacman -U' al instalar criperto-notes compilado" "'pacman -U' failed installing built criperto-notes")"
+    fi
+    rm -rf "$build_dir"
+}
+
+phase_notes_git() {
+    log_step "$(_m "Fase final extra: Compilando criperto-notes desde repositorio" "Extra final phase: Compiling criperto-notes from repository")"
+    _install_criperto_notes_from_git
 }
 
 _verify_critical_packages() {
@@ -716,6 +771,29 @@ phase_pkgs() {
         fi
     fi
 
+    if [[ -z "${NOTES_PKG_MODE:-}" ]]; then
+        if [[ "${SKIP_NOTES:-0}" -eq 0 && "$AUTO_YES" -eq 0 && -t 0 ]]; then
+            if [[ "${TUI_LANG:-es}" == "es" ]]; then
+                printf "\n  ¿Cómo preferís instalar criperto-notes?\n"
+                printf "    1) Precompilada desde GitHub Releases (recomendado, rápido)\n"
+                printf "    2) Clonar repo y compilar desde fuente al final de todo (tras rembg)\n"
+            else
+                printf "\n  How would you like to install criperto-notes?\n"
+                printf "    1) Prebuilt binary from GitHub Releases (recommended, fast)\n"
+                printf "    2) Clone repo and compile from source at the very end (after rembg)\n"
+            fi
+            local n_choice=""
+            read -r -p "  $(_m "Seleccioná una opción [1/2] (default: 1):" "Select an option [1/2] (default: 1):") " n_choice || true
+            if [[ "$n_choice" == "2" ]]; then
+                NOTES_PKG_MODE="git"
+            else
+                NOTES_PKG_MODE="bin"
+            fi
+        else
+            NOTES_PKG_MODE="bin"
+        fi
+    fi
+
     local qs_spec
     qs_spec="$(_resolve_quickshell_pkg_spec)"
 
@@ -774,7 +852,7 @@ phase_pkgs() {
 
     local notes_pending=0
     local notes_cur_ver=""
-    if [[ "${SKIP_NOTES:-0}" -eq 0 && "${TUI_INSTALL_NOTES:-1}" != "0" ]]; then
+    if [[ "${SKIP_NOTES:-0}" -eq 0 && "${TUI_INSTALL_NOTES:-1}" != "0" && "${NOTES_PKG_MODE:-bin}" == "bin" ]]; then
         if pacman -Qq criperto-notes >/dev/null 2>&1; then
             notes_cur_ver="$(pacman -Q criperto-notes 2>/dev/null | awk '{print $2}' | cut -d- -f1 || true)"
         fi
@@ -795,6 +873,8 @@ phase_pkgs() {
     fi
     if [[ "${SKIP_NOTES:-0}" -eq 1 || "${TUI_INSTALL_NOTES:-1}" == "0" ]]; then
         log_info "$(_m "GitHub Release: criperto-notes omitido por configuración" "GitHub Release: criperto-notes skipped by configuration")"
+    elif [[ "${NOTES_PKG_MODE:-bin}" == "git" ]]; then
+        log_info "$(_m "GitHub Repo: criperto-notes se clonará y compilará al final de todos los pasos (tras rembg)" "GitHub Repo: criperto-notes will be cloned & compiled at the end (after rembg)")"
     elif [[ "$notes_pending" -eq 1 ]]; then
         printf "  ${C_GRN}GitHub Release:${C_RST} criperto-notes (%s .pkg.tar.zst)\n" "${NOTES_REMOTE_TAG:-$(_m "última versión" "latest")}"
     elif [[ -n "$notes_cur_ver" ]]; then
@@ -810,7 +890,7 @@ phase_pkgs() {
         log_ok "$(_m "Todos los paquetes declarados ya están instalados" "All declared packages are already installed")"
     elif [[ "${TUI_INSTALL_PKGS:-}" == "0" ]]; then
         log_warn "$(_m "Instalación de paquetes omitida por el usuario" "Package installation skipped by user")"
-    elif [[ "${TUI_INSTALL_PKGS:-}" == "1" ]] || confirm "$(_m "¿Instalar los paquetes pendientes ahora (sin preguntas intermedias ni edición de PKGBUILDs)?" "Install pending packages now (no interactive prompts or PKGBUILD edits)?")"; then
+    else
         _init_privilege_escalation || return 1
 
         local -a ignore_args=()
@@ -843,8 +923,6 @@ phase_pkgs() {
 
         _verify_critical_packages
         log_ok "$(_m "Paquetes procesados" "Packages processed")"
-    else
-        log_warn "$(_m "Instalación de paquetes omitida por el usuario" "Package installation skipped by user")"
     fi
 
     _install_criperto_notes
