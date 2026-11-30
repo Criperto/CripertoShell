@@ -49,7 +49,7 @@ _create_backup_and_manifest() {
     local backup_dir="$HOME/.config-backup-$(date +%Y%m%d_%H%M%S)"
     local backed_up=0
     local rel
-    for rel in .config/quickshell .config/hypr .config/cripertoshell .config/fastfetch .config/kitty .config/Kvantum .config/qt5ct .config/qt6ct .config/gtk-3.0 .config/gtk-4.0 .config/matugen .config/wal; do
+    for rel in .config/quickshell .config/hypr .config/uwsm .config/cripertoshell .config/fastfetch .config/kitty .config/Kvantum .config/qt5ct .config/qt6ct .config/gtk-3.0 .config/gtk-4.0 .config/matugen .config/wal; do
         if [[ -e "$HOME/$rel" ]]; then
             if [[ ( "$rel" == ".config/quickshell" || "$rel" == ".config/hypr" ) && -d "$HOME/$rel/.git" ]]; then
                 continue

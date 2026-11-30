@@ -42,5 +42,6 @@
 .config/mpv/mpv.conf
 .config/qt5ct
 .config/qt6ct
+.config/uwsm
 .config/xdg-desktop-portal
 .config/xsettingsd

@@ -1,0 +1,35 @@
+# Entorno común de sesión Wayland gestionado por UWSM (POSIX sh)
+# Cargado por uwsm_env-preloader antes de iniciar el compositor y graphical-session.target.
+
+__uwsm_prepend_path() {
+    case ":${PATH:-}:" in
+        *":$1:"*) ;;
+        *) PATH="$1${PATH:+:$PATH}" ;;
+    esac
+}
+
+__uwsm_prepend_path "$HOME/.local/bin"
+export PATH
+
+__xdg_cfg="${XDG_CONFIG_HOME:-$HOME/.config}"
+export QML_IMPORT_PATH="${__xdg_cfg}/quickshell:${__xdg_cfg}${QML_IMPORT_PATH:+:$QML_IMPORT_PATH}"
+export SUDO_ASKPASS="$HOME/.local/bin/qs-asksudo"
+unset __xdg_cfg
+
+# Tema Qt (solo si los plugins existen en el sistema)
+if [ -f /usr/lib/qt6/plugins/styles/libkvantum.so ] || [ -x /usr/bin/kvantummanager ]; then
+    export QT_STYLE_OVERRIDE="Kvantum"
+fi
+if [ -f /usr/lib/qt6/plugins/platformthemes/libqt6ct.so ] || [ -x /usr/bin/qt6ct ]; then
+    export QT_QPA_PLATFORMTHEME="qt6ct"
+fi
+export QT_WAYLAND_DISABLE_WINDOWDECORATION="1"
+export QT_QPA_PLATFORM="wayland;xcb"
+
+# Backends Wayland con fallback seguro a XWayland
+export CLUTTER_BACKEND="wayland,x11"
+export SDL_VIDEODRIVER="wayland,x11"
+export GDK_BACKEND="wayland,x11"
+export ELECTRON_OZONE_PLATFORM_HINT="auto"
+export MOZ_ENABLE_WAYLAND="1"
+export GTK_USE_PORTAL="1"

@@ -12,6 +12,7 @@
 #                        si el usuario elige compilarlo desde AUR.
 #                        (`noctalia-qs` solo se ignora dinámicamente si se detecta)
 # hyprland             → compositor Wayland, `hyprctl`
+# uwsm                 → gestor de sesión Wayland sobre systemd (`uwsm start/app/stop`)
 # hyprsunset           → filtro de luz azul en tiempo real para Hyprland
 # hypridle             → daemon de inactividad / bloqueo de Hyprland
 #
@@ -93,6 +94,7 @@ paru -S --needed \
     paru \
     quickshell \
     hyprland \
+    uwsm \
     hyprsunset \
     hypridle \
     kvantum \

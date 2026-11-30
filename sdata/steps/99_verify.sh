@@ -14,7 +14,7 @@ phase_verify() {
         log_fail "$(_m "Distro no basada en Arch (${OS_RELEASE_FILE:-/etc/os-release}): $DISTRO_PRETTY (ID=${DISTRO_ID:-?}${DISTRO_ID_LIKE:+, ID_LIKE=$DISTRO_ID_LIKE}) — se requiere Arch o derivada" "Non-Arch distro (${OS_RELEASE_FILE:-/etc/os-release}): $DISTRO_PRETTY (ID=${DISTRO_ID:-?}${DISTRO_ID_LIKE:+, ID_LIKE=$DISTRO_ID_LIKE}) — Arch or derivative required")"
     fi
 
-    for cmd in qs hyprctl matugen magick jq inotifywait pactl nmcli; do
+    for cmd in qs hyprctl uwsm matugen magick jq inotifywait pactl nmcli; do
         if command -v "$cmd" >/dev/null 2>&1; then
             log_ok "$(_m "Binario disponible:" "Binary available:") $cmd"
         else
@@ -53,6 +53,12 @@ phase_verify() {
         log_ok "$(_m "Hyprland config presente en $XDG_CONFIG_HOME/hypr" "Hyprland config present in $XDG_CONFIG_HOME/hypr")"
     else
         log_fail "$(_m "Falta $XDG_CONFIG_HOME/hypr/hyprland.lua (o hyprland.conf)" "Missing $XDG_CONFIG_HOME/hypr/hyprland.lua (or hyprland.conf)")"
+    fi
+
+    if [[ -f "$XDG_CONFIG_HOME/uwsm/env-hyprland" ]]; then
+        log_ok "$(_m "Entorno UWSM presente en $XDG_CONFIG_HOME/uwsm" "UWSM environment present in $XDG_CONFIG_HOME/uwsm")"
+    else
+        log_warn "$(_m "Falta $XDG_CONFIG_HOME/uwsm/env-hyprland (sesión uwsm usará fallback local)" "Missing $XDG_CONFIG_HOME/uwsm/env-hyprland (uwsm session will use local fallback)")"
     fi
 
     if [[ -x "$HOME/.local/bin/qs-helper" ]]; then
@@ -113,17 +119,17 @@ _print_session_notice() {
         printf "\n${C_YLW}╔════════════════════════════════════════════════════════════════════════════╗${C_RST}\n"
         printf "${C_YLW}║  IMPORTANTE PARA INICIAR SESIÓN EN HYPRLAND                               ║${C_RST}\n"
         printf "${C_YLW}╠════════════════════════════════════════════════════════════════════════════╣${C_RST}\n"
-        printf "${C_YLW}║${C_RST}  Iniciá sesión eligiendo:  ${C_GRN}Hyprland${C_RST}  (comando: hyprland)                  ${C_YLW}║${C_RST}\n"
-        printf "${C_YLW}║${C_RST}  ${C_RED}NO${C_RST} uses:                   ${C_RED}Hyprland (uwsm-managed)${C_RST} / ${C_RED}hyprland-uwsm${C_RST}       ${C_YLW}║${C_RST}\n"
-        printf "${C_YLW}║${C_RST}  (CripertoShell, dbus y servicios de usuario ya se gestionan directo.)    ${C_YLW}║${C_RST}\n"
+        printf "${C_YLW}║${C_RST}  Recomendado: ${C_GRN}Hyprland (uwsm-managed)${C_RST} (gestión limpia por systemd)      ${C_YLW}║${C_RST}\n"
+        printf "${C_YLW}║${C_RST}  Alternativa: ${C_BLU}Hyprland${C_RST} (arranque directo sin uwsm, compatible)          ${C_YLW}║${C_RST}\n"
+        printf "${C_YLW}║${C_RST}  (Entorno, slices, portales y cierre de sesión se adaptan automático.)   ${C_YLW}║${C_RST}\n"
         printf "${C_YLW}╚════════════════════════════════════════════════════════════════════════════╝${C_RST}\n\n"
     else
         printf "\n${C_YLW}╔════════════════════════════════════════════════════════════════════════════╗${C_RST}\n"
         printf "${C_YLW}║  IMPORTANT FOR HYPRLAND LOGIN                                             ║${C_RST}\n"
         printf "${C_YLW}╠════════════════════════════════════════════════════════════════════════════╣${C_RST}\n"
-        printf "${C_YLW}║${C_RST}  Log in choosing:         ${C_GRN}Hyprland${C_RST}  (command: hyprland)                    ${C_YLW}║${C_RST}\n"
-        printf "${C_YLW}║${C_RST}  ${C_RED}DO NOT${C_RST} choose:           ${C_RED}Hyprland (uwsm-managed)${C_RST} / ${C_RED}hyprland-uwsm${C_RST}       ${C_YLW}║${C_RST}\n"
-        printf "${C_YLW}║${C_RST}  (CripertoShell, dbus and user services are already managed directly.)    ${C_YLW}║${C_RST}\n"
+        printf "${C_YLW}║${C_RST}  Recommended: ${C_GRN}Hyprland (uwsm-managed)${C_RST} (clean systemd session)         ${C_YLW}║${C_RST}\n"
+        printf "${C_YLW}║${C_RST}  Fallback:    ${C_BLU}Hyprland${C_RST} (direct startup without uwsm, supported)         ${C_YLW}║${C_RST}\n"
+        printf "${C_YLW}║${C_RST}  (Environment, slices, portals and logout adapt automatically.)          ${C_YLW}║${C_RST}\n"
         printf "${C_YLW}╚════════════════════════════════════════════════════════════════════════════╝${C_RST}\n\n"
     fi
 }
@@ -157,7 +163,12 @@ _prompt_hyprland_session_restart() {
         printf "\r  ${C_YLW}%s %2ds...${C_RST} (%s) " "$(_m "Cerrando sesión de Hyprland en" "Exiting Hyprland session in")" "$i" "$(_m "Ctrl+C para cancelar" "Ctrl+C to cancel")"
         sleep 1
     done
-    printf "\r  ${C_GRN}%s${C_RST}                                  \n" "$(_m "Ejecutando hyprctl dispatch exit..." "Running hyprctl dispatch exit...")"
-    hyprctl dispatch exit >/dev/null 2>&1 || true
+    if command -v uwsm >/dev/null 2>&1 && uwsm check is-active >/dev/null 2>&1; then
+        printf "\r  ${C_GRN}%s${C_RST}                                  \n" "$(_m "Ejecutando uwsm stop..." "Running uwsm stop...")"
+        uwsm stop >/dev/null 2>&1 || hyprctl dispatch exit >/dev/null 2>&1 || true
+    else
+        printf "\r  ${C_GRN}%s${C_RST}                                  \n" "$(_m "Ejecutando hyprctl dispatch exit..." "Running hyprctl dispatch exit...")"
+        hyprctl dispatch exit >/dev/null 2>&1 || true
+    fi
 }
 

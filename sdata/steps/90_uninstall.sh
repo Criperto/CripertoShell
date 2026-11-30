@@ -182,7 +182,7 @@ _uninstall_user_tree() {
             _sys_exec "$target_home" rm -rf "$cfg_dir/$base"
         done < <(find "$HOME_SRC/.config" -mindepth 1 -maxdepth 1 -print0)
     else
-        for base in fastfetch kitty ghostty alacritty foot wezterm Kvantum qt5ct qt6ct gtk-3.0 gtk-4.0 matugen wal xdg-desktop-portal xsettingsd mpv fontconfig; do
+        for base in fastfetch kitty ghostty alacritty foot wezterm Kvantum qt5ct qt6ct gtk-3.0 gtk-4.0 matugen wal uwsm xdg-desktop-portal xsettingsd mpv fontconfig; do
             _sys_exec "$target_home" rm -rf "$cfg_dir/$base"
         done
     fi
@@ -273,7 +273,7 @@ _uninstall_skel() {
     done
     _sys_exec "$SKEL_DIR" rmdir "$SKEL_DIR/.config/quickshell" 2>/dev/null || true
 
-    for d in hypr fastfetch kitty Kvantum qt5ct qt6ct gtk-3.0 gtk-4.0 matugen wal xdg-desktop-portal xsettingsd mpv fontconfig; do
+    for d in hypr uwsm fastfetch kitty Kvantum qt5ct qt6ct gtk-3.0 gtk-4.0 matugen wal xdg-desktop-portal xsettingsd mpv fontconfig; do
         if _sys_exec "$SKEL_DIR" test -e "$SKEL_DIR/.config/$d"; then
             _sys_exec "$SKEL_DIR" rm -rf "$SKEL_DIR/.config/$d"
             changed=1

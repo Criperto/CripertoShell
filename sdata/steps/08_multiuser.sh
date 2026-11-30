@@ -134,7 +134,7 @@ if [[ -d "$SKEL_DIR" ]]; then
     if [[ ! -f "$XDG_CONFIG_HOME/hypr/hyprsunset.conf" && -f "$XDG_CONFIG_HOME/hypr/defaults/hyprsunset.conf" ]]; then
         cp -a --no-preserve=ownership "$XDG_CONFIG_HOME/hypr/defaults/hyprsunset.conf" "$XDG_CONFIG_HOME/hypr/hyprsunset.conf" 2>/dev/null || true
     fi
-    for rel in fastfetch kitty ghostty alacritty foot wezterm matugen mpv fontconfig xdg-desktop-portal xsettingsd Kvantum qt5ct qt6ct gtk-3.0 gtk-4.0 wal; do
+    for rel in fastfetch kitty ghostty alacritty foot wezterm matugen mpv fontconfig uwsm xdg-desktop-portal xsettingsd Kvantum qt5ct qt6ct gtk-3.0 gtk-4.0 wal; do
         _copy_missing_tree "$SKEL_DIR/.config/$rel" "$XDG_CONFIG_HOME/$rel"
     done
     for theme in CripertoGTK CripertoBridge; do
@@ -459,7 +459,7 @@ _deploy_criperto_tree_to_target() {
         fi
     done
 
-    for dir_name in hypr fastfetch kitty Kvantum qt5ct qt6ct gtk-3.0 gtk-4.0 matugen; do
+    for dir_name in hypr uwsm fastfetch kitty Kvantum qt5ct qt6ct gtk-3.0 gtk-4.0 matugen; do
         if [[ -d "$stage_dir/.config/$dir_name" ]]; then
             _sys_exec "$dst_root" rm -rf "$dst_root/.config/$dir_name"
             _sys_exec "$dst_root" cp -a --no-preserve=ownership \

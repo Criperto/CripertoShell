@@ -594,6 +594,9 @@ _tui_perform_session_logout() {
         return 0
     fi
     _tui_cleanup
+    if command -v uwsm >/dev/null 2>&1 && uwsm check is-active >/dev/null 2>&1; then
+        uwsm stop >/dev/null 2>&1 && return 0
+    fi
     if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] && command -v hyprctl >/dev/null 2>&1; then
         hyprctl dispatch exit >/dev/null 2>&1 || true
         return 0
