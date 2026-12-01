@@ -304,7 +304,6 @@ _tui_run_install_pipeline() {
 
     _tui_finish_exec_surface
     _tui_screen_summary "install" "$verify_rc" 0
-    _print_session_notice
     return "$verify_rc"
 }
 

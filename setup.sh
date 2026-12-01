@@ -303,7 +303,6 @@ main() {
     if [[ "${NOTES_PKG_MODE:-bin}" == "git" && "${SKIP_NOTES:-0}" -eq 0 ]]; then
         phase_notes_git || true
     fi
-    _print_session_notice
     return "$verify_rc"
 }
 

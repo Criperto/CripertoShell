@@ -114,26 +114,6 @@ phase_verify() {
     [[ "$FAIL_COUNT" -eq 0 ]]
 }
 
-_print_session_notice() {
-    if [[ "${TUI_LANG:-es}" == "es" ]]; then
-        printf "\n${C_YLW}╔════════════════════════════════════════════════════════════════════════════╗${C_RST}\n"
-        printf "${C_YLW}║  IMPORTANTE PARA INICIAR SESIÓN EN HYPRLAND                               ║${C_RST}\n"
-        printf "${C_YLW}╠════════════════════════════════════════════════════════════════════════════╣${C_RST}\n"
-        printf "${C_YLW}║${C_RST}  Recomendado: ${C_GRN}Hyprland (uwsm-managed)${C_RST} (gestión limpia por systemd)      ${C_YLW}║${C_RST}\n"
-        printf "${C_YLW}║${C_RST}  Alternativa: ${C_BLU}Hyprland${C_RST} (arranque directo sin uwsm, compatible)          ${C_YLW}║${C_RST}\n"
-        printf "${C_YLW}║${C_RST}  (Entorno, slices, portales y cierre de sesión se adaptan automático.)   ${C_YLW}║${C_RST}\n"
-        printf "${C_YLW}╚════════════════════════════════════════════════════════════════════════════╝${C_RST}\n\n"
-    else
-        printf "\n${C_YLW}╔════════════════════════════════════════════════════════════════════════════╗${C_RST}\n"
-        printf "${C_YLW}║  IMPORTANT FOR HYPRLAND LOGIN                                             ║${C_RST}\n"
-        printf "${C_YLW}╠════════════════════════════════════════════════════════════════════════════╣${C_RST}\n"
-        printf "${C_YLW}║${C_RST}  Recommended: ${C_GRN}Hyprland (uwsm-managed)${C_RST} (clean systemd session)         ${C_YLW}║${C_RST}\n"
-        printf "${C_YLW}║${C_RST}  Fallback:    ${C_BLU}Hyprland${C_RST} (direct startup without uwsm, supported)         ${C_YLW}║${C_RST}\n"
-        printf "${C_YLW}║${C_RST}  (Environment, slices, portals and logout adapt automatically.)          ${C_YLW}║${C_RST}\n"
-        printf "${C_YLW}╚════════════════════════════════════════════════════════════════════════════╝${C_RST}\n\n"
-    fi
-}
-
 _prompt_hyprland_session_restart() {
     local verify_rc="${1:-0}"
     if [[ "$NO_HYPR_EXIT" -eq 1 ]]; then

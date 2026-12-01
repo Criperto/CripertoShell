@@ -700,22 +700,6 @@ _tui_screen_summary() {
         printf '%s%s│%s %s%s%s %s│%s' "$TC_SURF" "$hcol" "$TC_TXT" "$stats" "$(_tui_repeat ' ' $((inner - ${#stats})))" "$TC_SURF" "$hcol" "$TC_RST"
         r=$((r + 1))
 
-        if [[ "$mode" != "uninstall" ]]; then
-            _tui_goto "$r" "$left"
-            printf '%s%s├%s┤%s' "$TC_SURF" "$hcol" "$(_tui_repeat '─' $((bw - 2)))" "$TC_RST"
-            r=$((r + 1))
-            local nl
-            for nl in "$(_t sum_notice_t)" "$(_t sum_notice_1)" "$(_t sum_notice_2)" "$(_t sum_notice_3)"; do
-                local nlt="$(_tui_trunc "$nl" "$inner")"
-                local fg="$TC_TXT"
-                [[ "$nl" == "$(_t sum_notice_t)" ]] && fg="$TC_WARN$TC_BOLD"
-                [[ "$nl" == "$(_t sum_notice_2)" ]] && fg="$TC_FAIL"
-                _tui_goto "$r" "$left"
-                printf '%s%s│%s %s%s%s %s│%s' "$TC_ELEV" "$hcol" "$fg" "$nlt" "$(_tui_repeat ' ' $((inner - ${#nlt})))" "$TC_ELEV" "$hcol" "$TC_RST"
-                r=$((r + 1))
-            done
-        fi
-
         _tui_goto "$r" "$left"
         printf '%s%s└%s┘%s' "$TC_SURF" "$hcol" "$(_tui_repeat '─' $((bw - 2)))" "$TC_RST"
         r=$((r + 2))
