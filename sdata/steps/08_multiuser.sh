@@ -211,6 +211,51 @@ if [[ -f "$qs_dir/scripts/theme/qt/criperto-overrides.qss" ]]; then
     [[ -e "$XDG_CONFIG_HOME/qt6ct/qss/criperto-overrides.qss" ]] || _rel_link "$qs_dir/scripts/theme/qt/criperto-overrides.qss" "$XDG_CONFIG_HOME/qt6ct/qss/criperto-overrides.qss"
 fi
 
+if command -v update-desktop-database >/dev/null 2>&1 && [[ -d "$XDG_DATA_HOME/applications" ]]; then
+    update-desktop-database "$XDG_DATA_HOME/applications" >/dev/null 2>&1 || true
+fi
+
+# Asegurar explorador de archivos válido para inode/directory (evita caer en kitty-open / autorun)
+_init_fm_desk=""
+for _fm_c in org.gnome.Nautilus.desktop org.kde.dolphin.desktop thunar.desktop nemo.desktop pcmanfm.desktop pcmanfm-qt.desktop; do
+    if [[ -f "$XDG_DATA_HOME/applications/$_fm_c" || -f "/usr/local/share/applications/$_fm_c" || -f "/usr/share/applications/$_fm_c" ]]; then
+        _init_fm_desk="$_fm_c"
+        break
+    fi
+done
+if [[ -n "$_init_fm_desk" ]]; then
+    _mime_f="$XDG_CONFIG_HOME/mimeapps.list"
+    _cur_fm=""
+    if [[ -f "$_mime_f" ]]; then
+        _cur_fm="$(awk '
+            /^[[:space:]]*\[Default Applications\][[:space:]]*$/ { in_def = 1; next }
+            /^[[:space:]]*\[/ { in_def = 0; next }
+            in_def && /^[[:space:]]*inode\/directory[[:space:]]*=/ {
+                sub(/^[^=]*=/, ""); gsub(/^[[:space:]]+|[[:space:]]+$|;.*$/, ""); print; exit
+            }
+        ' "$_mime_f" 2>/dev/null || true)"
+    fi
+    _need_fm=0
+    case "$_cur_fm" in
+        ""|kitty-open.desktop|nautilus-autorun-software.desktop|org.gnome.baobab.desktop) _need_fm=1 ;;
+        *) [[ -f "$XDG_DATA_HOME/applications/$_cur_fm" || -f "/usr/local/share/applications/$_cur_fm" || -f "/usr/share/applications/$_cur_fm" ]] || _need_fm=1 ;;
+    esac
+    if [[ "$_need_fm" -eq 1 ]]; then
+        command -v xdg-mime >/dev/null 2>&1 && xdg-mime default "$_init_fm_desk" inode/directory >/dev/null 2>&1 || true
+        command -v gio >/dev/null 2>&1 && gio mime inode/directory "$_init_fm_desk" >/dev/null 2>&1 || true
+        mkdir -p "$(dirname "$_mime_f")"
+        [[ -f "$_mime_f" ]] || : > "$_mime_f"
+        _tmp_mf="$(mktemp)"
+        awk -v desk="$_init_fm_desk" '
+            /^[[:space:]]*\[Default Applications\][[:space:]]*$/ { in_def = 1; saw_def = 1; print; next }
+            /^[[:space:]]*\[/ { if (in_def && !done) { print "inode/directory=" desk; done = 1 } in_def = 0; print; next }
+            in_def && /^[[:space:]]*inode\/directory[[:space:]]*=/ { if (!done) { print "inode/directory=" desk; done = 1 } next }
+            { print }
+            END { if (!saw_def) print "[Default Applications]"; if (!done) print "inode/directory=" desk }
+        ' "$_mime_f" > "$_tmp_mf" && mv -f "$_tmp_mf" "$_mime_f"
+    fi
+fi
+
 # Generar paleta matugen + CSS GTK/Qt inicial si aún no existe
 # (Solo usa CRIPERTO_INIT_WP cuando setup.sh migra un usuario existente con DE compatible;
 #  usuarios nuevos creados después usan siempre el fallback default-wallpaper.jpg)
@@ -437,6 +482,11 @@ _stage_skel_tree() {
     fi
 
     printf 'gtk-font-name="Google Sans 12"\n' > "$stage_dir/.gtkrc-2.0"
+    _criperto_ensure_file_manager_mime "$skel_cfg/mimeapps.list" 1
+    if [[ -f "/usr/share/applications/io.github.criperto.notes.desktop" ]]; then
+        _criperto_upsert_mime_defaults "$skel_cfg/mimeapps.list" "io.github.criperto.notes.desktop" \
+            text/markdown text/x-markdown text/plain text/x-lua text/x-log text/csv text/tab-separated-values application/x-zerosize
+    fi
 }
 
 _deploy_criperto_tree_to_target() {
@@ -484,6 +534,10 @@ _deploy_criperto_tree_to_target() {
     if [[ -f "$stage_dir/.gtkrc-2.0" ]]; then
         _sys_exec "$dst_root" cp -a --no-preserve=ownership \
             "$stage_dir/.gtkrc-2.0" "$dst_root/.gtkrc-2.0"
+    fi
+    if [[ -f "$stage_dir/.config/mimeapps.list" && ! -f "$dst_root/.config/mimeapps.list" ]]; then
+        _sys_exec "$dst_root" cp -a --no-preserve=ownership \
+            "$stage_dir/.config/mimeapps.list" "$dst_root/.config/mimeapps.list"
     fi
 
     if [[ -n "$uid" && -n "$gid" ]]; then

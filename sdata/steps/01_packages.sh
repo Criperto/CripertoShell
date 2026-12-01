@@ -387,46 +387,7 @@ _set_criperto_notes_default_mime() {
     fi
 
     local mime_file="$XDG_CONFIG_HOME/mimeapps.list"
-    mkdir -p "$(dirname "$mime_file")"
-    touch "$mime_file"
-    local tmp_m
-    tmp_m="$(mktemp)"
-    awk -v desk="$desk_id" -v mlist="${text_mimes[*]}" '
-        BEGIN {
-            n = split(mlist, arr, /[[:space:]]+/)
-            for (i = 1; i <= n; i++) want[arr[i]] = 1
-            in_def = 0; saw_def = 0
-        }
-        /^[[:space:]]*\[Default Applications\][[:space:]]*$/ { in_def = 1; saw_def = 1; print; next }
-        /^[[:space:]]*\[/ {
-            if (in_def) {
-                for (i = 1; i <= n; i++) {
-                    m = arr[i]
-                    if (!(m in written)) { print m "=" desk; written[m] = 1 }
-                }
-            }
-            in_def = 0; print; next
-        }
-        in_def && /^[[:space:]]*[^#=]+=/ {
-            eq = index($0, "=")
-            k = substr($0, 1, eq - 1)
-            gsub(/^[[:space:]]+|[[:space:]]+$/, "", k)
-            if (k in want) {
-                if (!(k in written)) { print k "=" desk; written[k] = 1 }
-                next
-            }
-        }
-        { print }
-        END {
-            if (!saw_def) print "[Default Applications]"
-            if (in_def || !saw_def) {
-                for (i = 1; i <= n; i++) {
-                    m = arr[i]
-                    if (!(m in written)) { print m "=" desk; written[m] = 1 }
-                }
-            }
-        }
-    ' "$mime_file" > "$tmp_m" && mv -f "$tmp_m" "$mime_file"
+    _criperto_upsert_mime_defaults "$mime_file" "$desk_id" "${text_mimes[@]}"
     log_ok "$(_m "criperto-notes fijada como predeterminada para .md, .txt y texto plano" "criperto-notes set as default app for .md, .txt & plain text")"
 }
 
@@ -926,6 +887,7 @@ phase_pkgs() {
     fi
 
     _install_criperto_notes
+    _criperto_ensure_file_manager_mime "$XDG_CONFIG_HOME/mimeapps.list"
     _install_gtk4_live_css
 }
 

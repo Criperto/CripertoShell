@@ -34,6 +34,16 @@ phase_verify() {
         log_warn "$(_m "Falta xdg-desktop-portal-hyprland (screen share / file picker en Wayland)" "Missing xdg-desktop-portal-hyprland (Wayland screen share / file picker)")"
     fi
 
+    if command -v xdg-mime >/dev/null 2>&1; then
+        local def_fm=""
+        def_fm="$(xdg-mime query default inode/directory 2>/dev/null || true)"
+        if _criperto_is_bad_dir_handler "$def_fm" || ! _criperto_desktop_exists "$def_fm"; then
+            log_warn "$(_m "Asociación de carpetas inválida o faltante (inode/directory=${def_fm:-vacío})" "Invalid or missing folder association (inode/directory=${def_fm:-empty})")"
+        else
+            log_ok "$(_m "Explorador predeterminado (inode/directory): $def_fm" "Default file manager (inode/directory): $def_fm")"
+        fi
+    fi
+
     if command -v criperto-notes >/dev/null 2>&1; then
         log_ok "$(_m "Aplicación disponible: criperto-notes" "Application available: criperto-notes")"
     elif [[ "${NOTES_PKG_MODE:-bin}" == "git" && "${SKIP_NOTES:-0}" -eq 0 ]]; then

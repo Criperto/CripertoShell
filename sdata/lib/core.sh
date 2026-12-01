@@ -197,3 +197,147 @@ _sys_exec() {
     fi
 }
 
+_criperto_desktop_exists() {
+    local desk="$1"
+    local data_apps="${2:-${XDG_DATA_HOME:-$HOME/.local/share}/applications}"
+    [[ -n "$desk" ]] || return 1
+    [[ -f "$data_apps/$desk" || -f "/usr/local/share/applications/$desk" || -f "/usr/share/applications/$desk" ]]
+}
+
+_criperto_detect_fm_desktop() {
+    local data_apps="${1:-${XDG_DATA_HOME:-$HOME/.local/share}/applications}"
+    local cand
+    for cand in \
+        org.gnome.Nautilus.desktop \
+        org.kde.dolphin.desktop \
+        thunar.desktop \
+        nemo.desktop \
+        pcmanfm.desktop \
+        pcmanfm-qt.desktop
+    do
+        if _criperto_desktop_exists "$cand" "$data_apps"; then
+            printf '%s\n' "$cand"
+            return 0
+        fi
+    done
+    return 1
+}
+
+_criperto_is_bad_dir_handler() {
+    case "${1:-}" in
+        ""|kitty-open.desktop|nautilus-autorun-software.desktop|org.gnome.baobab.desktop)
+            return 0 ;;
+        *)
+            return 1 ;;
+    esac
+}
+
+_criperto_read_default_mime() {
+    local mime_file="$1"
+    local mime_type="$2"
+    [[ -f "$mime_file" ]] || return 0
+    awk -v m="$mime_type" '
+        /^[[:space:]]*\[Default Applications\][[:space:]]*$/ { in_def = 1; next }
+        /^[[:space:]]*\[/ { in_def = 0; next }
+        in_def && /^[[:space:]]*[^#=]+=/ {
+            eq = index($0, "=")
+            k = substr($0, 1, eq - 1)
+            gsub(/^[[:space:]]+|[[:space:]]+$/, "", k)
+            if (k == m) {
+                v = substr($0, eq + 1)
+                gsub(/^[[:space:]]+|[[:space:]]+$|;.*$/, "", v)
+                print v
+                exit
+            }
+        }
+    ' "$mime_file" 2>/dev/null || true
+}
+
+_criperto_upsert_mime_defaults() {
+    local mime_file="$1"
+    local desk_id="$2"
+    shift 2
+    local mimes=("$@")
+    [[ -n "$desk_id" && "${#mimes[@]}" -gt 0 ]] || return 0
+
+    mkdir -p "$(dirname "$mime_file")"
+    [[ -f "$mime_file" ]] || : > "$mime_file"
+    local tmp_m
+    tmp_m="$(mktemp)"
+    awk -v desk="$desk_id" -v mlist="${mimes[*]}" '
+        BEGIN {
+            n = split(mlist, arr, /[[:space:]]+/)
+            for (i = 1; i <= n; i++) want[arr[i]] = 1
+            in_def = 0; saw_def = 0
+        }
+        /^[[:space:]]*\[Default Applications\][[:space:]]*$/ { in_def = 1; saw_def = 1; print; next }
+        /^[[:space:]]*\[/ {
+            if (in_def) {
+                for (i = 1; i <= n; i++) {
+                    m = arr[i]
+                    if (!(m in written)) { print m "=" desk; written[m] = 1 }
+                }
+            }
+            in_def = 0; print; next
+        }
+        in_def && /^[[:space:]]*[^#=]+=/ {
+            eq = index($0, "=")
+            k = substr($0, 1, eq - 1)
+            gsub(/^[[:space:]]+|[[:space:]]+$/, "", k)
+            if (k in want) {
+                if (!(k in written)) { print k "=" desk; written[k] = 1 }
+                next
+            }
+        }
+        { print }
+        END {
+            if (!saw_def) print "[Default Applications]"
+            if (in_def || !saw_def) {
+                for (i = 1; i <= n; i++) {
+                    m = arr[i]
+                    if (!(m in written)) { print m "=" desk; written[m] = 1 }
+                }
+            }
+        }
+    ' "$mime_file" > "$tmp_m" && mv -f "$tmp_m" "$mime_file"
+}
+
+_criperto_ensure_file_manager_mime() {
+    local target_file="${1:-${XDG_CONFIG_HOME:-$HOME/.config}/mimeapps.list}"
+    local quiet="${2:-0}"
+    local data_apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+    local fm_desk
+    fm_desk="$(_criperto_detect_fm_desktop "$data_apps" || true)"
+    [[ -n "$fm_desk" ]] || return 0
+
+    local cur_cfg=""
+    cur_cfg="$(_criperto_read_default_mime "$target_file" "inode/directory" || true)"
+    local need_fix=0
+    if _criperto_is_bad_dir_handler "$cur_cfg" || ! _criperto_desktop_exists "$cur_cfg" "$data_apps"; then
+        need_fix=1
+    fi
+
+    if [[ "$need_fix" -eq 0 ]]; then
+        return 0
+    fi
+
+    if [[ "$target_file" == "${XDG_CONFIG_HOME:-$HOME/.config}/mimeapps.list" ]]; then
+        _snapshot_path ".config/mimeapps.list" "$target_file"
+        if command -v xdg-mime >/dev/null 2>&1; then
+            xdg-mime default "$fm_desk" inode/directory 2>/dev/null || true
+        fi
+        if command -v gio >/dev/null 2>&1; then
+            gio mime inode/directory "$fm_desk" >/dev/null 2>&1 || true
+        fi
+    fi
+
+    _criperto_upsert_mime_defaults "$target_file" "$fm_desk" "inode/directory"
+    if [[ "$target_file" == "${XDG_CONFIG_HOME:-$HOME/.config}/mimeapps.list" && -f "${XDG_CONFIG_HOME:-$HOME/.config}/hyprland-mimeapps.list" ]]; then
+        _criperto_upsert_mime_defaults "${XDG_CONFIG_HOME:-$HOME/.config}/hyprland-mimeapps.list" "$fm_desk" "inode/directory"
+    fi
+
+    if [[ "$quiet" -eq 0 ]]; then
+        log_ok "$(_m "Explorador predeterminado (inode/directory) → $fm_desk" "Default file manager (inode/directory) → $fm_desk")"
+    fi
+}
+

@@ -100,6 +100,10 @@ phase_post() {
         xdg-user-dirs-update || true
         log_ok "$(_m "xdg-user-dirs-update ejecutado" "xdg-user-dirs-update completed")"
     fi
+    if command -v update-desktop-database >/dev/null 2>&1 && [[ -d "$XDG_DATA_HOME/applications" ]]; then
+        update-desktop-database "$XDG_DATA_HOME/applications" >/dev/null 2>&1 || true
+    fi
+    _criperto_ensure_file_manager_mime "$XDG_CONFIG_HOME/mimeapps.list" 0
     if command -v fc-cache >/dev/null 2>&1; then
         fc-cache -f >/dev/null 2>&1 || true
         log_ok "$(_m "Caché de fuentes reconstruido" "Font cache rebuilt")"
