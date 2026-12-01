@@ -5,15 +5,135 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     exit 1
 fi
 
+_quickshell_target_branch() {
+    printf '%s\n' "${QUICKSHELL_BRANCH:-$REPO_BRANCH}"
+}
+
+_hyprland_target_branch() {
+    printf '%s\n' "${HYPRLAND_BRANCH:-$REPO_BRANCH}"
+}
+
+_quickshell_branch_explicit() {
+    [[ -n "${QUICKSHELL_BRANCH:-}" || "${_REPO_BRANCH_EXPLICIT:-0}" -eq 1 ]]
+}
+
+_hyprland_branch_explicit() {
+    [[ -n "${HYPRLAND_BRANCH:-}" || "${_REPO_BRANCH_EXPLICIT:-0}" -eq 1 ]]
+}
+
+_is_valid_local_repo() {
+    local name="$1"
+    local dir="$2"
+    [[ -d "$dir" ]] || return 1
+    case "$name" in
+        quickshell)
+            [[ -f "$dir/CripertoShell/shell.qml" || -f "$dir/shell.qml" ]]
+            ;;
+        hypr)
+            [[ -f "$dir/hyprland.lua" || -f "$dir/hyprland.conf" ]]
+            ;;
+        *)
+            return 0
+            ;;
+    esac
+}
+
 _find_local_repo_fallback() {
     local name="$1"
-    for cand in "$HOME_SRC/.config/$name" "$SCRIPT_DIR/$name"; do
-        if [[ -d "$cand" ]]; then
+    local -a candidates=("$HOME_SRC/.config/$name" "$SCRIPT_DIR/$name")
+    case "$name" in
+        quickshell)
+            candidates+=("$SCRIPT_DIR/Quickshell-config" "$SCRIPT_DIR/../Quickshell-config")
+            ;;
+        hypr)
+            candidates+=("$SCRIPT_DIR/Hyprland-config" "$SCRIPT_DIR/../Hyprland-config")
+            ;;
+    esac
+    local cand
+    for cand in "${candidates[@]}"; do
+        if _is_valid_local_repo "$name" "$cand"; then
             printf '%s\n' "$cand"
             return 0
         fi
     done
     return 1
+}
+
+_sync_existing_git_checkout() {
+    local dest="$1"
+    local label="$2"
+    local branch="$3"
+    local explicit="${4:-0}"
+
+    if [[ "$SKIP_CLONE" -eq 1 ]]; then
+        log_info "$(_m "$label (.git local) omitido por --skip-clone" "$label (.git local) skipped by --skip-clone")"
+        return 0
+    fi
+    if [[ -n "$(git -C "$dest" status --porcelain 2>/dev/null || true)" ]]; then
+        log_warn "$(_m "$label tiene cambios locales sin commitear en $dest; se conserva tal cual (sin overwrite)." "$label has uncommitted local changes in $dest; kept as-is (no overwrite).")"
+        return 0
+    fi
+
+    local cur_branch=""
+    cur_branch="$(git -C "$dest" symbolic-ref --short HEAD 2>/dev/null || true)"
+    if [[ "$explicit" -eq 1 && "$cur_branch" != "$branch" ]]; then
+        log_info "$(_m "Cambiando $label ($dest) a origin/$branch..." "Switching $label ($dest) to origin/$branch...")"
+        if GIT_TERMINAL_PROMPT=0 git -C "$dest" fetch origin "$branch" 2>/dev/null \
+            && GIT_TERMINAL_PROMPT=0 git -C "$dest" checkout -B "$branch" FETCH_HEAD >/dev/null 2>&1; then
+            log_ok "$(_m "$label actualizado a rama $branch" "$label updated to branch $branch")"
+        else
+            log_warn "$(_m "No se pudo cambiar $dest a origin/$branch; se conserva estado actual ($cur_branch)." "Could not switch $dest to origin/$branch; keeping current state ($cur_branch).")"
+        fi
+        return 0
+    fi
+
+    if [[ "$explicit" -eq 0 && -n "$cur_branch" && "$cur_branch" != "$branch" ]]; then
+        log_ok "$(_m "$label ya está en local ($dest, rama: $cur_branch); se conserva." "$label already present locally ($dest, branch: $cur_branch); kept as-is.")"
+        return 0
+    fi
+
+    log_info "$(_m "Actualizando $label ($dest) desde origin/$branch..." "Updating $label ($dest) from origin/$branch...")"
+    if GIT_TERMINAL_PROMPT=0 git -C "$dest" pull --ff-only origin "$branch" 2>/dev/null; then
+        log_ok "$(_m "$label actualizado (rama: $branch)" "$label updated (branch: $branch)")"
+    else
+        log_warn "$(_m "No se pudo hacer pull fast-forward en $dest; se conserva estado actual." "Could not fast-forward pull in $dest; keeping current state.")"
+    fi
+    return 0
+}
+
+_deploy_local_repo_copy() {
+    local src="$1"
+    local dest="$2"
+    local name="$3"
+    local stage="${dest}.staging.$$"
+
+    rm -rf "$stage"
+    mkdir -p "$stage"
+    if [[ "$name" == "hypr" ]]; then
+        tar -C "$src" \
+            --exclude='.git' \
+            --exclude='./local' \
+            --exclude='./local/**' \
+            --exclude='*.local.lua' \
+            --exclude='./hyprsunset.conf' \
+            --exclude='./conf/hyprsunset.conf' \
+            --exclude='./user_settings.lua' \
+            --exclude='./monitors.lua' \
+            --exclude='./workspaces.lua' \
+            --exclude='./monitors.conf' \
+            --exclude='./workspaces.conf' \
+            -cf - . | tar -C "$stage" --no-same-owner -xf -
+    else
+        tar -C "$src" --exclude='.git' -cf - . | tar -C "$stage" --no-same-owner -xf -
+    fi
+
+    mkdir -p "$(dirname "$dest")"
+    if [[ -e "$dest" ]]; then
+        local bak="${dest}.bak.$(date +%Y%m%d_%H%M%S)"
+        log_warn "$(_m "$dest existe sin .git; respaldando en $bak" "$dest exists without .git; backing up to $bak")"
+        mv "$dest" "$bak"
+    fi
+    mv "$stage" "$dest"
 }
 
 _extract_cripertoshell_only() {
@@ -75,25 +195,14 @@ _extract_cripertoshell_only() {
 _deploy_quickshell_clean() {
     local url="$1"
     local dest="$2"
-    local local_fallback=""
-    local_fallback="$(_find_local_repo_fallback "quickshell" || true)"
+    local branch explicit=0 local_fallback=""
+    branch="$(_quickshell_target_branch)"
+    _quickshell_branch_explicit && explicit=1
+    local_fallback="$(_find_local_repo_fallback "quickshell" 2>/dev/null || true)"
 
     # Proteger workspace de desarrollo cuando ~/.config/quickshell ya es un repo Git
     if [[ -d "$dest/.git" ]]; then
-        if [[ "$SKIP_CLONE" -eq 1 ]]; then
-            log_info "$(_m "Quickshell-config (.git dev) omitido por --skip-clone" "Quickshell-config (.git dev) skipped by --skip-clone")"
-            return 0
-        fi
-        if [[ -n "$(git -C "$dest" status --porcelain 2>/dev/null || true)" ]]; then
-            log_warn "$(_m "Quickshell-config tiene cambios locales sin commitear en $dest; se conserva tal cual (sin overwrite)." "Quickshell-config has uncommitted local changes in $dest; kept as-is (no overwrite).")"
-            return 0
-        fi
-        log_info "$(_m "Actualizando Quickshell-config dev ($dest) desde origin/$REPO_BRANCH..." "Updating Quickshell-config dev ($dest) from origin/$REPO_BRANCH...")"
-        if GIT_TERMINAL_PROMPT=0 git -C "$dest" pull --ff-only origin "$REPO_BRANCH" 2>/dev/null; then
-            log_ok "$(_m "Quickshell-config actualizado" "Quickshell-config updated")"
-        else
-            log_warn "$(_m "No se pudo hacer pull fast-forward en $dest; se conserva estado actual." "Could not fast-forward pull in $dest; keeping current state.")"
-        fi
+        _sync_existing_git_checkout "$dest" "Quickshell-config" "$branch" "$explicit"
         return 0
     fi
 
@@ -111,36 +220,47 @@ _deploy_quickshell_clean() {
         return 0
     fi
 
+    # Chequear silenciosamente si ya está en local primero (si no se forzó otra rama)
+    if [[ "$explicit" -eq 0 && -n "$local_fallback" ]] && _extract_cripertoshell_only "$local_fallback" "$dest"; then
+        log_ok "$(_m "CripertoShell desplegado limpio desde copia local ($local_fallback)" "CripertoShell cleanly deployed from local copy ($local_fallback)")"
+        return 0
+    fi
+
     local repo_cache="$XDG_CACHE_HOME/criperto-repos/Quickshell-config"
     local fetched=0
     if command -v git >/dev/null 2>&1; then
         mkdir -p "$(dirname "$repo_cache")"
         if [[ -d "$repo_cache/.git" ]]; then
-            log_info "$(_m "Actualizando caché Quickshell-config ($repo_cache)..." "Updating Quickshell-config cache ($repo_cache)...")"
-            if GIT_TERMINAL_PROMPT=0 git -C "$repo_cache" pull --ff-only origin "$REPO_BRANCH" 2>/dev/null; then
-                fetched=1
+            local cache_url cache_branch
+            cache_url="$(git -C "$repo_cache" remote get-url origin 2>/dev/null || true)"
+            cache_branch="$(git -C "$repo_cache" symbolic-ref --short HEAD 2>/dev/null || true)"
+            if [[ "$cache_url" == "$url" && "$cache_branch" == "$branch" ]]; then
+                log_info "$(_m "Actualizando caché Quickshell-config ($repo_cache, rama: $branch)..." "Updating Quickshell-config cache ($repo_cache, branch: $branch)...")"
+                if GIT_TERMINAL_PROMPT=0 git -C "$repo_cache" pull --ff-only origin "$branch" 2>/dev/null; then
+                    fetched=1
+                fi
             fi
         fi
         if [[ "$fetched" -eq 0 ]]; then
             rm -rf "$repo_cache"
-            log_info "$(_m "Clonando Quickshell-config ($url) en caché para extraer solo CripertoShell/..." "Cloning Quickshell-config ($url) into cache to extract CripertoShell/ only...")"
-            if GIT_TERMINAL_PROMPT=0 git clone --depth=1 --branch "$REPO_BRANCH" "$url" "$repo_cache" 2>/dev/null; then
+            log_info "$(_m "Clonando Quickshell-config ($url, rama: $branch) en caché para extraer solo CripertoShell/..." "Cloning Quickshell-config ($url, branch: $branch) into cache to extract CripertoShell/ only...")"
+            if GIT_TERMINAL_PROMPT=0 git clone --depth=1 --branch "$branch" "$url" "$repo_cache"; then
                 fetched=1
             fi
         fi
     fi
 
     if [[ "$fetched" -eq 1 ]] && _extract_cripertoshell_only "$repo_cache" "$dest"; then
-        log_ok "$(_m "CripertoShell desplegado limpio en $dest/CripertoShell (sin AGENTS.md, test/ ni archivos de desarrollo)" "CripertoShell cleanly deployed to $dest/CripertoShell (without AGENTS.md, test/, or dev files)")"
+        log_ok "$(_m "CripertoShell desplegado limpio en $dest/CripertoShell (rama: $branch)" "CripertoShell cleanly deployed to $dest/CripertoShell (branch: $branch)")"
         return 0
     fi
 
-    if [[ -n "$local_fallback" ]] && _extract_cripertoshell_only "$local_fallback" "$dest"; then
+    if [[ "$explicit" -eq 0 && -n "$local_fallback" ]] && _extract_cripertoshell_only "$local_fallback" "$dest"; then
         log_ok "$(_m "CripertoShell desplegado limpio desde paquete local ($local_fallback)" "CripertoShell cleanly deployed from local bundle ($local_fallback)")"
         return 0
     fi
 
-    log_fail "$(_m "No se pudo clonar Quickshell-config desde GitHub ni desplegar CripertoShell" "Could not clone Quickshell-config from GitHub or deploy CripertoShell")"
+    log_fail "$(_m "No se pudo clonar Quickshell-config (rama: $branch) ni desplegar CripertoShell" "Could not clone Quickshell-config (branch: $branch) or deploy CripertoShell")"
     return 1
 }
 
@@ -149,14 +269,20 @@ _sync_repo() {
     local dest="$2"
     local label="$3"
     local name="$4"
-    local local_fallback=""
-    local_fallback="$(_find_local_repo_fallback "$name" || true)"
+    local branch explicit=0 local_fallback=""
+    branch="$(_hyprland_target_branch)"
+    _hyprland_branch_explicit && explicit=1
+    local_fallback="$(_find_local_repo_fallback "$name" 2>/dev/null || true)"
+
+    if [[ -d "$dest/.git" ]]; then
+        _sync_existing_git_checkout "$dest" "$label" "$branch" "$explicit"
+        return 0
+    fi
 
     if [[ "$SKIP_CLONE" -eq 1 ]]; then
         if [[ ! -d "$dest" && -n "$local_fallback" ]]; then
             _snapshot_path ".config/$name" "$dest"
-            mkdir -p "$(dirname "$dest")"
-            cp -a "$local_fallback" "$dest"
+            _deploy_local_repo_copy "$local_fallback" "$dest" "$name"
             log_ok "$(_m "$label instalado desde copia local incluida ($local_fallback)" "$label installed from bundled local copy ($local_fallback)")"
         else
             log_info "$(_m "$label omitido por --skip-clone" "$label skipped by --skip-clone")"
@@ -164,52 +290,39 @@ _sync_repo() {
         return 0
     fi
 
-    if [[ -d "$dest/.git" ]]; then
-        if [[ -n "$(git -C "$dest" status --porcelain 2>/dev/null || true)" ]]; then
-            log_warn "$(_m "$label tiene cambios locales sin commitear en $dest; se conserva tal cual (sin overwrite)." "$label has uncommitted local changes in $dest; kept as-is (no overwrite).")"
-            return 0
-        fi
-        log_info "$(_m "Actualizando $label ($dest) desde origin/$REPO_BRANCH..." "Updating $label ($dest) from origin/$REPO_BRANCH...")"
-        if GIT_TERMINAL_PROMPT=0 git -C "$dest" pull --ff-only origin "$REPO_BRANCH" 2>/dev/null; then
-            log_ok "$(_m "$label actualizado" "$label updated")"
-        else
-            log_warn "$(_m "No se pudo hacer pull fast-forward en $dest; se conserva estado actual." "Could not fast-forward pull in $dest; keeping current state.")"
-        fi
+    _snapshot_path ".config/$name" "$dest"
+
+    # Chequear silenciosamente si ya está en local primero (si no se forzó otra rama)
+    if [[ "$explicit" -eq 0 && -n "$local_fallback" ]]; then
+        _deploy_local_repo_copy "$local_fallback" "$dest" "$name"
+        log_ok "$(_m "$label desplegado limpio desde copia local ($local_fallback)" "$label cleanly deployed from local copy ($local_fallback)")"
         return 0
     fi
-
-    _snapshot_path ".config/$name" "$dest"
 
     mkdir -p "$(dirname "$dest")"
     local tmp_clone="${dest}.cloning.$$"
     rm -rf "$tmp_clone"
 
-    log_info "$(_m "Intentando clonar $label ($url)..." "Trying to clone $label ($url)...")"
-    if command -v git >/dev/null 2>&1 && GIT_TERMINAL_PROMPT=0 git clone --branch "$REPO_BRANCH" "$url" "$tmp_clone"; then
+    log_info "$(_m "Clonando $label ($url, rama: $branch)..." "Cloning $label ($url, branch: $branch)...")"
+    if command -v git >/dev/null 2>&1 && GIT_TERMINAL_PROMPT=0 git clone --branch "$branch" "$url" "$tmp_clone"; then
         if [[ -e "$dest" ]]; then
             local bak="${dest}.bak.$(date +%Y%m%d_%H%M%S)"
             log_warn "$(_m "$dest existe sin .git; respaldando en $bak" "$dest exists without .git; backing up to $bak")"
             mv "$dest" "$bak"
         fi
         mv "$tmp_clone" "$dest"
-        log_ok "$(_m "$label clonado desde GitHub" "$label cloned from GitHub")"
+        log_ok "$(_m "$label clonado desde GitHub (rama: $branch)" "$label cloned from GitHub (branch: $branch)")"
         return 0
     fi
 
     rm -rf "$tmp_clone"
-    if [[ -n "$local_fallback" ]]; then
-        if [[ -e "$dest" ]]; then
-            local bak="${dest}.bak.$(date +%Y%m%d_%H%M%S)"
-            log_warn "$(_m "$dest existe sin .git; respaldando en $bak" "$dest exists without .git; backing up to $bak")"
-            mv "$dest" "$bak"
-        fi
-        log_info "$(_m "$label desplegándose desde copia local incluida ($local_fallback)..." "Deploying $label from bundled local copy ($local_fallback)...")"
-        cp -a "$local_fallback" "$dest"
-        log_ok "$(_m "$label desplegado limpio desde copia local" "$label cleanly deployed from local copy")"
+    if [[ "$explicit" -eq 0 && -n "$local_fallback" ]]; then
+        _deploy_local_repo_copy "$local_fallback" "$dest" "$name"
+        log_ok "$(_m "$label desplegado limpio desde copia local ($local_fallback)" "$label cleanly deployed from local copy ($local_fallback)")"
         return 0
     fi
 
-    log_fail "$(_m "No se pudo clonar $label desde GitHub ni se encontró copia local incluida" "Could not clone $label from GitHub and no local bundled copy was found")"
+    log_fail "$(_m "No se pudo clonar $label desde GitHub (rama: $branch) ni se encontró copia local" "Could not clone $label from GitHub (branch: $branch) and no local copy was found")"
     return 1
 }
 

@@ -155,9 +155,19 @@ _tui_sim_install_pipeline() {
     log_ok "$(_m "Simulado: snapshot en ~/.local/state/criperto-os/ y respaldo en ~/.config-backup-*" "Simulated: snapshot in ~/.local/state/criperto-os/ & backup in ~/.config-backup-*")"
     _tui_sim_pause
 
+    local qs_sim_tag="${QUICKSHELL_BRANCH:-$REPO_BRANCH}"
+    local hypr_sim_tag="${HYPRLAND_BRANCH:-$REPO_BRANCH}"
+    if declare -F _quickshell_branch_explicit >/dev/null 2>&1; then
+        if [[ "$SKIP_CLONE" -eq 1 ]] || { ! _quickshell_branch_explicit && _find_local_repo_fallback "quickshell" >/dev/null 2>&1; }; then
+            _find_local_repo_fallback "quickshell" >/dev/null 2>&1 && qs_sim_tag="local"
+        fi
+        if [[ "$SKIP_CLONE" -eq 1 ]] || { ! _hyprland_branch_explicit && _find_local_repo_fallback "hypr" >/dev/null 2>&1; }; then
+            _find_local_repo_fallback "hypr" >/dev/null 2>&1 && hypr_sim_tag="local"
+        fi
+    fi
     log_step "$(_m "[DRY-RUN] Fase 2: Repositorios (CripertoShell & Hyprland-config)" "[DRY-RUN] Phase 2: Repositories (CripertoShell & Hyprland-config)")"
-    log_ok "$(_m "Simulado: ~/.config/quickshell/CripertoShell (solo árbol CripertoShell + bin/qs-helper)" "Simulated: ~/.config/quickshell/CripertoShell (CripertoShell tree + bin/qs-helper only)")"
-    log_ok "$(_m "Simulado: ~/.config/hypr actualizado sin sobrescribir local/*.local.lua" "Simulated: ~/.config/hypr updated without overwriting local/*.local.lua")"
+    log_ok "$(_m "Simulado: ~/.config/quickshell/CripertoShell [$qs_sim_tag] (solo árbol CripertoShell + bin/qs-helper)" "Simulated: ~/.config/quickshell/CripertoShell [$qs_sim_tag] (CripertoShell tree + bin/qs-helper only)")"
+    log_ok "$(_m "Simulado: ~/.config/hypr [$hypr_sim_tag] actualizado sin sobrescribir local/*.local.lua" "Simulated: ~/.config/hypr [$hypr_sim_tag] updated without overwriting local/*.local.lua")"
     _tui_sim_pause
 
     log_step "$(_m "[DRY-RUN] Fase 2b: Monitores y distribución de teclado" "[DRY-RUN] Phase 2b: Monitors & keyboard layout")"

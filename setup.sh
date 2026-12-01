@@ -16,6 +16,10 @@ QUICKSHELL_REPO="${QUICKSHELL_REPO:-https://github.com/Criperto/Quickshell-confi
 HYPRLAND_REPO="${HYPRLAND_REPO:-https://github.com/Criperto/Hyprland-config.git}"
 NOTES_REPO="${NOTES_REPO:-https://github.com/Criperto/notes.git}"
 REPO_BRANCH="${REPO_BRANCH:-main}"
+QUICKSHELL_BRANCH="${QUICKSHELL_BRANCH:-}"
+HYPRLAND_BRANCH="${HYPRLAND_BRANCH:-}"
+_REPO_BRANCH_EXPLICIT="${_REPO_BRANCH_EXPLICIT:-0}"
+[[ "$REPO_BRANCH" != "main" ]] && _REPO_BRANCH_EXPLICIT=1
 
 XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 XDG_DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
@@ -105,6 +109,9 @@ Opciones:
       --qs-git        Compila aur/quickshell-git desde AUR
       --notes-bin     Instala criperto-notes precompilada desde GitHub Releases
       --notes-git     Clona y compila criperto-notes al final de todos los pasos
+      --qs-branch=RAMA   Rama git para Quickshell-config (omite copia local)
+      --hypr-branch=RAMA Rama git para Hyprland-config (omite copia local)
+      --branch=RAMA      Rama git por defecto para ambos repos (default: main)
       --skip-clone    Omite git clone/pull de Quickshell-config y Hyprland-config
       --skip-services Omite habilitación de servicios systemd (NetworkManager, bluetooth, etc.)
       --skip-rembg    Omite la configuración interactiva de rembg para el Lockscreen
@@ -123,7 +130,9 @@ Opciones:
 Variables opcionales:
   QUICKSHELL_REPO     URL git de CripertoShell (default: $QUICKSHELL_REPO)
   HYPRLAND_REPO       URL git de Hyprland-config (default: $HYPRLAND_REPO)
-  REPO_BRANCH         Rama a clonar/actualizar (default: $REPO_BRANCH)
+  QUICKSHELL_BRANCH   Rama de Quickshell-config (default: $REPO_BRANCH)
+  HYPRLAND_BRANCH     Rama de Hyprland-config (default: $REPO_BRANCH)
+  REPO_BRANCH         Rama por defecto a clonar/actualizar (default: $REPO_BRANCH)
   QS_PKG_MODE         Modo de paquete Quickshell: bin | git
   NOTES_PKG_MODE      Modo de instalación criperto-notes: bin | git
 EOF
@@ -144,6 +153,9 @@ Options:
       --qs-git        Build aur/quickshell-git from AUR
       --notes-bin     Install prebuilt criperto-notes from GitHub Releases
       --notes-git     Clone and compile criperto-notes at the very end of setup
+      --qs-branch=BRANCH   Git branch for Quickshell-config (skips local bundle)
+      --hypr-branch=BRANCH Git branch for Hyprland-config (skips local bundle)
+      --branch=BRANCH      Default git branch for both repos (default: main)
       --skip-clone    Skip git clone/pull for Quickshell-config and Hyprland-config
       --skip-services Skip enabling systemd services (NetworkManager, bluetooth, etc.)
       --skip-rembg    Skip rembg Lockscreen setup
@@ -162,7 +174,9 @@ Options:
 Optional environment variables:
   QUICKSHELL_REPO     Git URL for CripertoShell (default: $QUICKSHELL_REPO)
   HYPRLAND_REPO       Git URL for Hyprland-config (default: $HYPRLAND_REPO)
-  REPO_BRANCH         Branch to clone/pull (default: $REPO_BRANCH)
+  QUICKSHELL_BRANCH   Branch for Quickshell-config (default: $REPO_BRANCH)
+  HYPRLAND_BRANCH     Branch for Hyprland-config (default: $REPO_BRANCH)
+  REPO_BRANCH         Default branch to clone/pull (default: $REPO_BRANCH)
   QS_PKG_MODE         Quickshell package mode: bin | git
   NOTES_PKG_MODE      criperto-notes install mode: bin | git
 EOF
@@ -185,6 +199,27 @@ _parse_args() {
             --qs-git)           QS_PKG_MODE="git"; shift ;;
             --notes-bin)        NOTES_PKG_MODE="bin"; shift ;;
             --notes-git)        NOTES_PKG_MODE="git"; shift ;;
+            --qs-branch=*|--quickshell-branch=*)
+                QUICKSHELL_BRANCH="${1#*=}"
+                [[ -n "$QUICKSHELL_BRANCH" ]] || { echo "$(_m "Valor vacío para" "Empty value for") ${1%%=*}" >&2; exit 1; }
+                shift ;;
+            --qs-branch|--quickshell-branch)
+                [[ $# -ge 2 && -n "${2:-}" ]] || { echo "$(_m "Falta valor para" "Missing value for") $1" >&2; exit 1; }
+                QUICKSHELL_BRANCH="$2"; shift 2 ;;
+            --hypr-branch=*|--hyprland-branch=*)
+                HYPRLAND_BRANCH="${1#*=}"
+                [[ -n "$HYPRLAND_BRANCH" ]] || { echo "$(_m "Valor vacío para" "Empty value for") ${1%%=*}" >&2; exit 1; }
+                shift ;;
+            --hypr-branch|--hyprland-branch)
+                [[ $# -ge 2 && -n "${2:-}" ]] || { echo "$(_m "Falta valor para" "Missing value for") $1" >&2; exit 1; }
+                HYPRLAND_BRANCH="$2"; shift 2 ;;
+            --branch=*)
+                REPO_BRANCH="${1#*=}"
+                [[ -n "$REPO_BRANCH" ]] || { echo "$(_m "Valor vacío para" "Empty value for") --branch" >&2; exit 1; }
+                _REPO_BRANCH_EXPLICIT=1; shift ;;
+            --branch)
+                [[ $# -ge 2 && -n "${2:-}" ]] || { echo "$(_m "Falta valor para" "Missing value for") $1" >&2; exit 1; }
+                REPO_BRANCH="$2"; _REPO_BRANCH_EXPLICIT=1; shift 2 ;;
             --skip-clone)       SKIP_CLONE=1; shift ;;
             --skip-services)    SKIP_SERVICES=1; shift ;;
             --skip-rembg)       SKIP_REMBG=1; shift ;;

@@ -76,11 +76,12 @@ chmod +x setup.sh
 ./setup.sh
 ```
 
-`setup.sh` clona automáticamente `Quickshell-config` y `Hyprland-config` (`main`) desde GitHub (si alguno aún es privado u offline, usa como fallback temporal las copias locales incluidas en `OS/dots/.config/`), aplica la fuente por defecto **Google Sans 12** / **Google Sans Code 12** en GTK, Qt y Kitty, compila `qs-helper` y configura los symlinks dinámicos mínimos.
+`setup.sh` verifica primero en silencio si ya existen copias locales de `Quickshell-config` y `Hyprland-config` (por ejemplo dentro de `OS/dots/.config/` al usar `OS.zip` o carpetas junto al instalador); si no están en local, clona automáticamente desde GitHub (`main`, o la rama indicada con `--qs-branch=<rama>` / `--hypr-branch=<rama>`), aplica la fuente por defecto **Google Sans 12** / **Google Sans Code 12** en GTK, Qt y Kitty, compila `qs-helper` y configura los symlinks dinámicos mínimos.
 
 Opciones útiles:
 
 - `./setup.sh --yes`: acepta confirmaciones automáticamente.
+- `./setup.sh --qs-branch=<rama>` / `--hypr-branch=<rama>`: fuerza la rama git a clonar individualmente para `Quickshell-config` o `Hyprland-config` (omitiendo copias locales incluidas en el paquete).
 - `./setup.sh --skip-pkgs`: omite instalación vía `paru` (útil si ya instalaste `sdata/manifests/packages.txt`).
 - `./setup.sh --skip-clone`: usa los repositorios ya presentes en `~/.config/quickshell` y `~/.config/hypr`.
 - `./setup.sh --check-only`: audita binarios, repos, caché de paleta y symlinks rotos sin modificar nada.

@@ -183,7 +183,17 @@ _tui_screen_confirm_install() {
             r=$((r + 1))
         fi
 
-        _tui_draw_plan_row "$r" "$left" "$inner" "$(_t conf_k_paths)" "[ CONFIG ]" "$TC_MUTED" "~/.config/quickshell/CripertoShell • ~/.config/hypr"
+        local qs_src_tag="${QUICKSHELL_BRANCH:-$REPO_BRANCH}"
+        local hypr_src_tag="${HYPRLAND_BRANCH:-$REPO_BRANCH}"
+        if declare -F _quickshell_branch_explicit >/dev/null 2>&1; then
+            if ! _quickshell_branch_explicit && _find_local_repo_fallback "quickshell" >/dev/null 2>&1; then
+                qs_src_tag="local"
+            fi
+            if ! _hyprland_branch_explicit && _find_local_repo_fallback "hypr" >/dev/null 2>&1; then
+                hypr_src_tag="local"
+            fi
+        fi
+        _tui_draw_plan_row "$r" "$left" "$inner" "$(_t conf_k_paths)" "[ CONFIG ]" "$TC_MUTED" "CripertoShell [$qs_src_tag] • Hyprland [$hypr_src_tag]"
         r=$((r + 1))
         _tui_draw_plan_row "$r" "$left" "$inner" "" "[ STATE ]" "$TC_MUTED" "~/.local/state/criperto-os (backups / manifest)"
         r=$((r + 1))
