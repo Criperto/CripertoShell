@@ -1,12 +1,127 @@
 <div align="center">
 
+<a href="https://criperto.github.io/CripertoShellWeb/">
+  <img src="https://criperto.github.io/CripertoShellWeb/assets/icons/CripertoShell.svg" alt="CripertoShell" width="80" />
+</a>
+
 # CripertoShell
 
 **Un entorno de escritorio completo sobre Hyprland y Quickshell para Arch Linux — colores dinámicos, efectos en tiempo real y todo configurable.**
 
-[🇦🇷 Español (Argentina)](#español-argentina) · [🇺🇸 English](#english) · [Guía técnica (`docs/SETUP.md`)](docs/SETUP.md)
+[🌐 Showcase & Videos (Web)](https://criperto.github.io/CripertoShellWeb/) · [🖼️ Showcase](#showcase) · [🇦🇷 Español (Argentina)](#español-argentina) · [🇺🇸 English](#english) · [Guía técnica (`docs/SETUP.md`)](docs/SETUP.md)
+
+<br />
+
+<a href="https://criperto.github.io/CripertoShellWeb/">
+  <img src="https://criperto.github.io/CripertoShellWeb/assets/screenshots/color-calido.png" alt="CripertoShell — Vista general del escritorio" width="880" />
+</a>
+
+<sub>🎬 Videos completos en 60 FPS, visor ampliado y comparador interactivo disponibles en <a href="https://criperto.github.io/CripertoShellWeb/"><strong>criperto.github.io/CripertoShellWeb</strong></a></sub>
 
 </div>
+
+---
+
+## Showcase
+
+### Colores dinámicos con Matugen · Dynamic Theming
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <a href="https://criperto.github.io/CripertoShellWeb/#inicio">
+        <img src="https://criperto.github.io/CripertoShellWeb/assets/screenshots/color-calido.png" alt="Paleta Cobre / Amber" width="100%" />
+      </a>
+      <br /><sub><strong>Cobre · Amber</strong></sub>
+    </td>
+    <td align="center" width="33%">
+      <a href="https://criperto.github.io/CripertoShellWeb/#inicio">
+        <img src="https://criperto.github.io/CripertoShellWeb/assets/screenshots/color-azul.png" alt="Paleta Azul / Blue" width="100%" />
+      </a>
+      <br /><sub><strong>Azul · Blue</strong></sub>
+    </td>
+    <td align="center" width="33%">
+      <a href="https://criperto.github.io/CripertoShellWeb/#inicio">
+        <img src="https://criperto.github.io/CripertoShellWeb/assets/screenshots/color-violeta.png" alt="Paleta Violeta / Purple" width="100%" />
+      </a>
+      <br /><sub><strong>Violeta · Purple</strong></sub>
+    </td>
+  </tr>
+</table>
+
+### Demos en movimiento · Live UI Previews
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <a href="https://criperto.github.io/CripertoShellWeb/#barra">
+        <img src="https://criperto.github.io/CripertoShellWeb/assets/screenshots/workspaces-osd.webp" alt="Barra de estado, workspaces y OSD" width="100%" />
+      </a>
+      <br /><sub><strong>Barra de estado &amp; OSD</strong> · Status bar &amp; Workspaces</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="https://criperto.github.io/CripertoShellWeb/#dock">
+        <img src="https://criperto.github.io/CripertoShellWeb/assets/screenshots/dock.webp" alt="Dock con magnificación" width="100%" />
+      </a>
+      <br /><sub><strong>Dock</strong> · Hover magnification</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <a href="https://criperto.github.io/CripertoShellWeb/#lanzador">
+        <img src="https://criperto.github.io/CripertoShellWeb/assets/screenshots/launcher.webp" alt="Lanzador de aplicaciones, portapapeles y emojis" width="100%" />
+      </a>
+      <br /><sub><strong>Lanzador</strong> · App launcher, clipboard &amp; emojis</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="https://criperto.github.io/CripertoShellWeb/#ajustes">
+        <img src="https://criperto.github.io/CripertoShellWeb/assets/screenshots/configapp.webp" alt="Centro de Control / Ajustes" width="100%" />
+      </a>
+      <br /><sub><strong>Centro de Control</strong> · Native Settings app</sub>
+    </td>
+  </tr>
+</table>
+
+<details>
+<summary>Ver más demos y módulos (Lockscreen Editor, Panel lateral, Notas y Selector de wallpapers) · More previews</summary>
+
+<br />
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <a href="https://criperto.github.io/CripertoShellWeb/#bloqueo">
+        <img src="https://criperto.github.io/CripertoShellWeb/assets/screenshots/lockscreen-editor.webp" alt="Editor visual de pantalla de bloqueo" width="100%" />
+      </a>
+      <br /><sub><strong>Lockscreen Editor</strong> · Presets, widgets &amp; AI cutout</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="https://criperto.github.io/CripertoShellWeb/#apps">
+        <img src="https://criperto.github.io/CripertoShellWeb/assets/screenshots/notas.png" alt="Aplicación de notas Criperto Notes" width="100%" />
+      </a>
+      <br /><sub><strong>Criperto Notes</strong> · Markdown &amp; diagrams</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <a href="https://criperto.github.io/CripertoShellWeb/#panel">
+        <img src="https://criperto.github.io/CripertoShellWeb/assets/screenshots/panel-lateral.webp" alt="Panel lateral rápido" width="240" />
+      </a>
+      <br /><sub><strong>Panel lateral</strong> · Quick toggles, calendar &amp; notifications</sub>
+    </td>
+    <td align="center" width="50%">
+      <strong>Selector de wallpapers &amp; Videos 60 FPS</strong>
+      <br /><br />
+      La demo del selector visual de wallpapers y los videos completos en <code>.mp4</code> a 60 FPS están disponibles en la web interactiva:
+      <br /><br />
+      <a href="https://criperto.github.io/CripertoShellWeb/#wallpapers"><strong>Abrir Selector de wallpapers en CripertoShellWeb →</strong></a>
+      <br />
+      <sub><a href="https://criperto.github.io/CripertoShellWeb/">Ver todos los videos y comparador interactivo</a></sub>
+    </td>
+  </tr>
+</table>
+
+</details>
 
 ---
 
