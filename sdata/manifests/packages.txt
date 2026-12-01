@@ -32,6 +32,7 @@
 # wireplumber          → gestor de sesiones PipeWire
 # libpulse             → `pactl` (control de sinks/sources y volumen)
 # playerctl            → control de reproductores MPRIS
+# cava                 → visualizador de espectro de audio (usado en lockscreen/widgets)
 #
 # ── Red / Bluetooth ──────────────────────────────────────────────────────────
 # networkmanager       → `nmcli` (gestión de conexiones de red)
@@ -109,6 +110,7 @@ paru -S --needed \
     wireplumber \
     libpulse \
     playerctl \
+    cava \
     networkmanager \
     iw \
     bluez \
