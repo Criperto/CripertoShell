@@ -144,7 +144,7 @@ The idea is simple: a modern, fluid, and cohesive desktop **without spending hou
 - **Game Overlay & Gamemode (`Super + G`):** Quick stats, audio, and power overlay; toggling Gamemode automatically disables blur, shadows, rounding, and animations to maximize FPS.
 - **First-boot Welcome Wizard:** Guided initial setup to install browsers, pick a file manager and preferred terminal, and tweak baseline appearance.
 - **Multi-terminal support:** Pre-styled configs & Matugen color templates for **Kitty** (default), **Ghostty**, **Alacritty**, **Foot**, and **WezTerm**, synced with system fonts and transparency from Settings.
-- **Multi-language & Multi-monitor:** Translated into **10 languages** (including *Argentine Spanish*) and built for single or multi-monitor setups.
+- **Multi-language & Multi-monitor:** Translated into **14 languages** (including *Argentine Spanish*, see [full list](#available-languages)) and built for single or multi-monitor setups.
 
 ### Key shortcuts
 
@@ -185,6 +185,27 @@ Useful installer flags:
 - **`./setup.sh --uninstall`**: revert changes cleanly from your pre-install backup.
 - **`./setup.sh --help`**: display all available options (also see [`docs/SETUP.md`](docs/SETUP.md)).
 
+### Available languages
+
+| Code | Language | English name |
+|---|---|---|
+| `en` | English (US) | English (United States) |
+| `en_ca` | English (Canada) | English (Canada) |
+| `es_ar` | Español (Argentina) | Spanish (Argentina) |
+| `es_es` | Español (España) | Spanish (Spain) |
+| `pt` | Português | Portuguese |
+| `fr` | Français | French |
+| `de` | Deutsch | German |
+| `ru` | Русский | Russian |
+| `hi` | हिन्दी | Hindi |
+| `ja` | 日本語 | Japanese |
+| `ko` | 한국어 | Korean |
+| `zh` | 简体中文 | Chinese (Simplified) |
+| `vi` | Tiếng Việt | Vietnamese |
+| `th` | ภาษาไทย | Thai |
+
+The shell maps your system locale to the closest available language automatically (falling back to English).
+
 ### Core stack
 
 - **Compositor:** Hyprland (modular Lua configuration)
@@ -214,7 +235,7 @@ La idea es simple: que tengas un escritorio moderno, fluido y coherente **sin te
 - **Game Overlay & Gamemode (`Super + G`):** Overlay rápido para estadísticas, audio y energía; al activar Gamemode se apagan automáticamente blur, sombras, redondeado y animaciones para exprimir FPS.
 - **Pantalla de bienvenida:** Asistente en el primer inicio para instalar navegadores, explorador de archivos, terminal preferida y ajustar apariencia base.
 - **Soporte multi-terminal:** Configuraciones y plantillas de color incluidas para **Kitty** (por defecto), **Ghostty**, **Alacritty**, **Foot** y **WezTerm**, sincronizadas con las fuentes y transparencia desde Ajustes.
-- **Multi-idioma y multi-monitor:** Traducido a **10 idiomas** (incluido *Español Argentina*) y pensado para setups con una o múltiples pantallas.
+- **Multi-idioma y multi-monitor:** Traducido a **14 idiomas** (incluido *Español Argentina*, ver [lista completa](#idiomas-disponibles)) y pensado para setups con una o múltiples pantallas.
 
 ### Atajos principales
 
@@ -256,6 +277,27 @@ Opciones prácticas para arrancar:
 - **`./setup.sh --check-only`**: revisá qué dependencias, fuentes o configuraciones tenés o faltan.
 - **`./setup.sh --uninstall`**: revierte la instalación restaurando tus configuraciones anteriores.
 - **`./setup.sh --help`**: mirá todas las flags disponibles (ver también [`docs/SETUP.md`](docs/SETUP.md)).
+
+### Idiomas disponibles
+
+| Código | Idioma | Nombre en inglés |
+|---|---|---|
+| `en` | English (US) | English (United States) |
+| `en_ca` | English (Canada) | English (Canada) |
+| `es_ar` | Español (Argentina) | Spanish (Argentina) |
+| `es_es` | Español (España) | Spanish (Spain) |
+| `pt` | Português | Portuguese |
+| `fr` | Français | French |
+| `de` | Deutsch | German |
+| `ru` | Русский | Russian |
+| `hi` | हिन्दी | Hindi |
+| `ja` | 日本語 | Japanese |
+| `ko` | 한국어 | Korean |
+| `zh` | 简体中文 | Chinese (Simplified) |
+| `vi` | Tiếng Việt | Vietnamese |
+| `th` | ภาษาไทย | Thai |
+
+El shell asigna automáticamente el idioma más cercano a tu locale del sistema (con fallback a inglés).
 
 ### Stack principal
 
