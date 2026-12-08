@@ -198,6 +198,76 @@ _remove_pacman_saneaspect_repo() {
     log_ok "$(_m "Repositorio [saneaspect] removido de $conf" "Repository [saneaspect] removed from $conf")"
 }
 
+_criperto_pacman_repo_reachable() {
+    local server="${1:-$CRIPERTO_PACMAN_SERVER}"
+    command -v curl >/dev/null 2>&1 || return 1
+    [[ -n "$server" ]] || return 1
+    curl -fsIL --connect-timeout 4 --max-time 8 "${server%/}/criperto.db" >/dev/null 2>&1
+}
+
+_ensure_pacman_criperto_repo() {
+    local conf="${1:-${PACMAN_CONF:-/etc/pacman.conf}}"
+    if [[ ! -f "$conf" ]]; then
+        return 1
+    fi
+    if _pacman_conf_has_repo "criperto" "$conf"; then
+        return 0
+    fi
+    if [[ "${FORCE_CRIPERTO_REPO:-0}" -ne 1 ]] && ! _criperto_pacman_repo_reachable "$CRIPERTO_PACMAN_SERVER"; then
+        return 1
+    fi
+
+    local tmp
+    tmp="$(mktemp)"
+    cp "$conf" "$tmp"
+    {
+        printf '\n# >>> criperto-notes (criperto)\n'
+        printf '[criperto]\n'
+        printf 'SigLevel = Optional TrustAll\n'
+        printf 'Server = %s\n' "$CRIPERTO_PACMAN_SERVER"
+        printf '# <<< criperto-notes (criperto)\n'
+    } >> "$tmp"
+
+    if [[ "$conf" == "/etc/pacman.conf" ]]; then
+        _sudo install -m644 "$tmp" "$conf"
+    else
+        install -m644 "$tmp" "$conf"
+    fi
+    rm -f "$tmp"
+    _record_system_change "ADDED_CRIPERTO_REPO" "1"
+    log_ok "$(_m "Repositorio [criperto] agregado en $conf" "Repository [criperto] added to $conf")"
+    return 0
+}
+
+_remove_pacman_criperto_repo() {
+    local conf="${1:-${PACMAN_CONF:-/etc/pacman.conf}}"
+    [[ -f "$conf" ]] || return 0
+    _pacman_conf_has_repo "criperto" "$conf" || return 0
+
+    local tmp
+    tmp="$(mktemp)"
+    awk '
+        BEGIN { skip=0; in_cr=0 }
+        /^[[:space:]]*# >>> criperto-notes \(criperto\)/ { skip=1; next }
+        skip && /^[[:space:]]*# <<< criperto-notes \(criperto\)/ { skip=0; next }
+        skip { next }
+        /^[[:space:]]*\[criperto\][[:space:]]*$/ { in_cr=1; next }
+        in_cr && /^[[:space:]]*\[/ { in_cr=0 }
+        in_cr { next }
+        { print }
+    ' "$conf" > "$tmp"
+
+    sed -i -e :a -e '/^\n*$/{$d;N;ba' -e '}' "$tmp" 2>/dev/null || true
+
+    if [[ "$conf" == "/etc/pacman.conf" ]]; then
+        _sudo install -m644 "$tmp" "$conf"
+    else
+        install -m644 "$tmp" "$conf"
+    fi
+    rm -f "$tmp"
+    log_ok "$(_m "Repositorio [criperto] removido de $conf" "Repository [criperto] removed from $conf")"
+}
+
 _show_gtk4_live_css_info() {
     printf "\n  ${C_BLU}%s${C_RST} %s\n" "$(_m "Proyecto:" "Project:")" "$GTK4_LIVE_CSS_URL"
 
@@ -404,6 +474,17 @@ _install_criperto_notes() {
     local cur_ver=""
     if pacman -Qq criperto-notes >/dev/null 2>&1; then
         cur_ver="$(pacman -Q criperto-notes 2>/dev/null | awk '{print $2}' | cut -d- -f1 || true)"
+    fi
+
+    # Intentar primero vía repositorio nativo [criperto] de pacman (GitHub Releases rolling tag 'repo')
+    if [[ "${SKIP_CRIPERTO_REPO:-0}" -eq 0 ]] && _ensure_pacman_criperto_repo "${PACMAN_CONF:-/etc/pacman.conf}"; then
+        if _sudo pacman -Sy --noconfirm >/dev/null 2>&1 && pacman -Si criperto/criperto-notes >/dev/null 2>&1; then
+            if _sudo pacman -S --needed --noconfirm criperto/criperto-notes; then
+                log_ok "$(_m "criperto-notes instalado/actualizado vía pacman ([criperto])" "criperto-notes installed/updated via pacman ([criperto])")"
+                _set_criperto_notes_default_mime
+                return 0
+            fi
+        fi
     fi
 
     if [[ -z "$NOTES_PKG_URL" ]]; then
@@ -671,6 +752,70 @@ _ensure_paru() {
     return 1
 }
 
+_collect_declared_packages() {
+    local qs_spec="${1:-quickshell}"
+    local -n _out_pkgs="$2"
+    _out_pkgs=()
+    [[ -f "$PAQUETES_FILE" ]] || return 1
+
+    local tok
+    while IFS= read -r tok; do
+        [[ -z "$tok" || "$tok" == "paru" ]] && continue
+        if [[ "$tok" == "quickshell" || "$tok" == "quickshell-git" || "$tok" == "aur/quickshell-git" || "$tok" == "extra/quickshell" ]]; then
+            _out_pkgs+=("$qs_spec")
+        else
+            _out_pkgs+=("$tok")
+        fi
+    done < <(awk '
+        /^paru -S --needed/ { in_list=1; next }
+        in_list && /^[[:space:]]*$/ { in_list=0; next }
+        in_list {
+            gsub(/\\/, "");
+            gsub(/^[[:space:]]+|[[:space:]]+$/, "");
+            if ($0 != "" && substr($0, 1, 1) != "#") print $0;
+        }
+    ' "$PAQUETES_FILE")
+}
+
+_classify_missing_packages() {
+    local qs_spec="${1:-quickshell}"
+    local -n _out_all="$2"
+    local -n _out_inst="$3"
+    local -n _out_repo="$4"
+    local -n _out_aur="$5"
+
+    _collect_declared_packages "$qs_spec" _out_all || return 1
+    _out_inst=()
+    _out_repo=()
+    _out_aur=()
+
+    local pkg installed_flag
+    for pkg in "${_out_all[@]}"; do
+        installed_flag=0
+        if [[ "$pkg" == "quickshell" || "$pkg" == "extra/quickshell" ]]; then
+            if command -v qs >/dev/null 2>&1 && ! pacman -Qq noctalia-qs >/dev/null 2>&1; then
+                installed_flag=1
+            fi
+        elif [[ "$pkg" == "aur/quickshell-git" ]]; then
+            if command -v qs >/dev/null 2>&1 && pacman -Qq quickshell-git >/dev/null 2>&1; then
+                installed_flag=1
+            fi
+        else
+            if pacman -Qq "${pkg#*/}" >/dev/null 2>&1 || pacman -T "${pkg#*/}" >/dev/null 2>&1; then
+                installed_flag=1
+            fi
+        fi
+
+        if [[ "$installed_flag" -eq 1 ]]; then
+            _out_inst+=("$pkg")
+        elif [[ "$pkg" != aur/* ]] && pacman -Si "$pkg" >/dev/null 2>&1; then
+            _out_repo+=("$pkg")
+        else
+            _out_aur+=("$pkg")
+        fi
+    done
+}
+
 phase_pkgs() {
     if [[ "$SKIP_PKGS" -eq 1 ]]; then
         log_step "$(_m "Fase 1: Paquetes (omitido por --skip-pkgs)" "Phase 1: Packages (skipped via --skip-pkgs)")"
@@ -759,52 +904,10 @@ phase_pkgs() {
     qs_spec="$(_resolve_quickshell_pkg_spec)"
 
     local -a pkgs=()
-    while IFS= read -r tok; do
-        [[ -z "$tok" || "$tok" == "paru" ]] && continue
-        if [[ "$tok" == "quickshell" || "$tok" == "quickshell-git" || "$tok" == "aur/quickshell-git" || "$tok" == "extra/quickshell" ]]; then
-            pkgs+=("$qs_spec")
-        else
-            pkgs+=("$tok")
-        fi
-    done < <(awk '
-        /^paru -S --needed/ { in_list=1; next }
-        in_list && /^[[:space:]]*$/ { in_list=0; next }
-        in_list {
-            gsub(/\\/, "");
-            gsub(/^[[:space:]]+|[[:space:]]+$/, "");
-            if ($0 != "" && substr($0, 1, 1) != "#") print $0;
-        }
-    ' "$PAQUETES_FILE")
-
     local -a already_installed=()
     local -a to_install_repo=()
     local -a to_install_aur=()
-    local pkg installed_flag
-
-    for pkg in "${pkgs[@]}"; do
-        installed_flag=0
-        if [[ "$pkg" == "quickshell" || "$pkg" == "extra/quickshell" ]]; then
-            if command -v qs >/dev/null 2>&1 && ! pacman -Qq noctalia-qs >/dev/null 2>&1; then
-                installed_flag=1
-            fi
-        elif [[ "$pkg" == "aur/quickshell-git" ]]; then
-            if command -v qs >/dev/null 2>&1 && pacman -Qq quickshell-git >/dev/null 2>&1; then
-                installed_flag=1
-            fi
-        else
-            if pacman -Qq "${pkg#*/}" >/dev/null 2>&1; then
-                installed_flag=1
-            fi
-        fi
-
-        if [[ "$installed_flag" -eq 1 ]]; then
-            already_installed+=("$pkg")
-        elif [[ "$pkg" != aur/* ]] && pacman -Si "$pkg" >/dev/null 2>&1; then
-            to_install_repo+=("$pkg")
-        else
-            to_install_aur+=("$pkg")
-        fi
-    done
+    _classify_missing_packages "$qs_spec" pkgs already_installed to_install_repo to_install_aur
 
     local noctalia_conflict=0
     if _detect_noctalia_conflict; then

@@ -222,6 +222,7 @@ _deploy_quickshell_clean() {
 
     # Chequear silenciosamente si ya está en local primero (si no se forzó otra rama)
     if [[ "$explicit" -eq 0 && -n "$local_fallback" ]] && _extract_cripertoshell_only "$local_fallback" "$dest"; then
+        _DEPLOYED_QS_COMMIT="$(_read_repo_commit "$local_fallback" "BUNDLE_QS_COMMIT")"
         log_ok "$(_m "CripertoShell desplegado limpio desde copia local ($local_fallback)" "CripertoShell cleanly deployed from local copy ($local_fallback)")"
         return 0
     fi
@@ -251,6 +252,7 @@ _deploy_quickshell_clean() {
     fi
 
     if [[ "$fetched" -eq 1 ]] && _extract_cripertoshell_only "$repo_cache" "$dest"; then
+        _DEPLOYED_QS_COMMIT="$(_read_repo_commit "$repo_cache")"
         log_ok "$(_m "CripertoShell desplegado limpio en $dest/CripertoShell (rama: $branch)" "CripertoShell cleanly deployed to $dest/CripertoShell (branch: $branch)")"
         return 0
     fi
@@ -262,6 +264,101 @@ _deploy_quickshell_clean() {
 
     log_fail "$(_m "No se pudo clonar Quickshell-config (rama: $branch) ni desplegar CripertoShell" "Could not clone Quickshell-config (branch: $branch) or deploy CripertoShell")"
     return 1
+}
+
+_record_hypr_tracked_files() {
+    local src_root="$1"
+    mkdir -p "$CRIPERTO_STATE_DIR"
+    if [[ -d "$src_root/.git" ]]; then
+        git -C "$src_root" ls-files 2>/dev/null \
+            | grep -E '^(hyprland\.lua|defaults/|conf/|scripts/|LICENSE|README\.md|\.gitignore)' \
+            | LC_ALL=C sort -u > "$HYPR_TRACKED_FILE" || true
+    elif [[ -d "$src_root" ]]; then
+        (
+            cd "$src_root" && find . -maxdepth 3 -type f \
+                \( -path './hyprland.lua' -o -path './defaults/*' -o -path './conf/*' -o -path './scripts/*' -o -path './LICENSE' -o -path './README.md' -o -path './.gitignore' \) \
+                | sed 's|^\./||' | LC_ALL=C sort -u
+        ) > "$HYPR_TRACKED_FILE" 2>/dev/null || true
+    fi
+}
+
+_read_repo_commit() {
+    local dir="$1"
+    local bundle_key="${2:-}"
+    if [[ -d "$dir/.git" ]]; then
+        git -C "$dir" rev-parse HEAD 2>/dev/null || true
+        return 0
+    fi
+    if [[ -n "$bundle_key" && -r "$SCRIPT_DIR/.criperto-bundle-revs.env" ]]; then
+        awk -F'=' -v k="$bundle_key" '$1 == k { print $2; exit }' "$SCRIPT_DIR/.criperto-bundle-revs.env" 2>/dev/null || true
+    fi
+}
+
+_read_repo_branch() {
+    local dir="$1"
+    local bundle_key="${2:-}"
+    if [[ -d "$dir/.git" ]]; then
+        git -C "$dir" symbolic-ref --short HEAD 2>/dev/null || true
+        return 0
+    fi
+    if [[ -n "$bundle_key" && -r "$SCRIPT_DIR/.criperto-bundle-revs.env" ]]; then
+        awk -F'=' -v k="$bundle_key" '$1 == k { print $2; exit }' "$SCRIPT_DIR/.criperto-bundle-revs.env" 2>/dev/null || true
+    fi
+}
+
+_write_repos_state() {
+    local qs_dir="$XDG_CONFIG_HOME/quickshell"
+    local hypr_dir="$XDG_CONFIG_HOME/hypr"
+    local qs_cache="$XDG_CACHE_HOME/criperto-repos/Quickshell-config"
+    local hypr_cache="$XDG_CACHE_HOME/criperto-repos/Hyprland-config"
+
+    local os_branch os_commit qs_branch qs_commit qs_mode hypr_branch hypr_commit hypr_mode
+    os_branch="$(_read_repo_branch "$SCRIPT_DIR" "BUNDLE_OS_BRANCH")"
+    [[ -n "$os_branch" ]] || os_branch="${REPO_BRANCH:-main}"
+    os_commit="$(_read_repo_commit "$SCRIPT_DIR" "BUNDLE_OS_COMMIT")"
+
+    qs_branch="$(_quickshell_target_branch)"
+    if [[ -d "$qs_dir/.git" ]]; then
+        qs_mode="git"
+        qs_branch="$(_read_repo_branch "$qs_dir")"
+        [[ -n "$qs_branch" ]] || qs_branch="$(_quickshell_target_branch)"
+        qs_commit="$(_read_repo_commit "$qs_dir")"
+    else
+        qs_mode="clean"
+        qs_commit="${_DEPLOYED_QS_COMMIT:-$(_read_repo_commit "$qs_cache" "BUNDLE_QS_COMMIT")}"
+        if [[ -z "$qs_commit" && -r "$REPOS_STATE_FILE" ]]; then
+            qs_commit="$(awk -F'=' '/^QS_COMMIT=/{print $2; exit}' "$REPOS_STATE_FILE" 2>/dev/null || true)"
+        fi
+    fi
+
+    hypr_branch="$(_hyprland_target_branch)"
+    if [[ -d "$hypr_dir/.git" ]]; then
+        hypr_mode="git"
+        hypr_branch="$(_read_repo_branch "$hypr_dir")"
+        [[ -n "$hypr_branch" ]] || hypr_branch="$(_hyprland_target_branch)"
+        hypr_commit="$(_read_repo_commit "$hypr_dir")"
+    else
+        hypr_mode="clean"
+        hypr_commit="${_DEPLOYED_HYPR_COMMIT:-$(_read_repo_commit "$hypr_cache" "BUNDLE_HYPR_COMMIT")}"
+        if [[ -z "$hypr_commit" && -r "$REPOS_STATE_FILE" ]]; then
+            hypr_commit="$(awk -F'=' '/^HYPR_COMMIT=/{print $2; exit}' "$REPOS_STATE_FILE" 2>/dev/null || true)"
+        fi
+    fi
+
+    mkdir -p "$CRIPERTO_STATE_DIR"
+    cat > "$REPOS_STATE_FILE" <<EOF
+OS_REPO=$OS_REPO
+OS_BRANCH=$os_branch
+OS_COMMIT=$os_commit
+QS_REPO=$QUICKSHELL_REPO
+QS_BRANCH=$qs_branch
+QS_COMMIT=$qs_commit
+QS_DEPLOY_MODE=$qs_mode
+HYPR_REPO=$HYPRLAND_REPO
+HYPR_BRANCH=$hypr_branch
+HYPR_COMMIT=$hypr_commit
+HYPR_DEPLOY_MODE=$hypr_mode
+EOF
 }
 
 _sync_repo() {
@@ -295,6 +392,10 @@ _sync_repo() {
     # Chequear silenciosamente si ya está en local primero (si no se forzó otra rama)
     if [[ "$explicit" -eq 0 && -n "$local_fallback" ]]; then
         _deploy_local_repo_copy "$local_fallback" "$dest" "$name"
+        [[ "$name" == "hypr" ]] && {
+            _DEPLOYED_HYPR_COMMIT="$(_read_repo_commit "$local_fallback" "BUNDLE_HYPR_COMMIT")"
+            _record_hypr_tracked_files "$local_fallback"
+        }
         log_ok "$(_m "$label desplegado limpio desde copia local ($local_fallback)" "$label cleanly deployed from local copy ($local_fallback)")"
         return 0
     fi
@@ -311,6 +412,10 @@ _sync_repo() {
             mv "$dest" "$bak"
         fi
         mv "$tmp_clone" "$dest"
+        [[ "$name" == "hypr" ]] && {
+            _DEPLOYED_HYPR_COMMIT="$(_read_repo_commit "$dest")"
+            _record_hypr_tracked_files "$dest"
+        }
         log_ok "$(_m "$label clonado desde GitHub (rama: $branch)" "$label cloned from GitHub (branch: $branch)")"
         return 0
     fi
@@ -335,5 +440,6 @@ phase_repos() {
 
     _deploy_quickshell_clean "$QUICKSHELL_REPO" "$XDG_CONFIG_HOME/quickshell"
     _sync_repo "$HYPRLAND_REPO" "$XDG_CONFIG_HOME/hypr" "Hyprland-config" "hypr"
+    _write_repos_state
 }
 

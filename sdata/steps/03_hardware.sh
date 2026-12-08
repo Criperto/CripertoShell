@@ -792,17 +792,7 @@ _detect_keyboard_layout() {
 _configure_hypr_input_layout() {
     log_step "$(_m "Detectando distribución de teclado para Hyprland" "Detecting keyboard layout for Hyprland")"
     local hypr_dir="$XDG_CONFIG_HOME/hypr"
-    local input_base="$hypr_dir/defaults/input.lua"
-    [[ -f "$input_base" ]] || input_base="$hypr_dir/input.lua"
     local input_lua="$hypr_dir/local/input.local.lua"
-    if [[ ! -f "$input_lua" ]]; then
-        if [[ ! -f "$input_base" ]]; then
-            log_warn "$(_m "No se encontró $input_base; omitiendo actualización de teclado" "$input_base not found; skipping keyboard update")"
-            return 0
-        fi
-        mkdir -p "$hypr_dir/local"
-        cp -f "$input_base" "$input_lua"
-    fi
 
     DETECTED_KBD_BACKEND=""
     local tmp_kbd detected lay var
@@ -817,6 +807,21 @@ _configure_hypr_input_layout() {
     IFS='|' read -r lay var <<<"$detected"
     if [[ -z "$lay" ]]; then
         log_warn "$(_m "Layout de teclado vacío; se conserva $input_lua sin cambios" "Empty keyboard layout; keeping $input_lua unchanged")"
+        return 0
+    fi
+
+    if [[ ! -f "$input_lua" ]]; then
+        mkdir -p "$hypr_dir/local"
+        cat > "$input_lua" <<EOF
+-- Overrides locales (CripertoOS)
+hl.config({
+    input = {
+        kb_layout = "$lay",
+        kb_variant = "$var",
+    },
+})
+EOF
+        log_ok "$(_m "Teclado configurado en local/input.local.lua (${DETECTED_KBD_BACKEND}): kb_layout=\"$lay\" kb_variant=\"$var\"" "Keyboard configured in local/input.local.lua (${DETECTED_KBD_BACKEND}): kb_layout=\"$lay\" kb_variant=\"$var\"")"
         return 0
     fi
 
@@ -845,6 +850,18 @@ _configure_hypr_input_layout() {
             next
         }
         { print }
+        END {
+            if (!done_lay || !done_var) {
+                print ""
+                print "-- Layout detectado por CripertoOS"
+                print "hl.config({"
+                print "    input = {"
+                if (!done_lay) print "        kb_layout = \"" lay "\","
+                if (!done_var) print "        kb_variant = \"" var "\","
+                print "    },"
+                print "})"
+            }
+        }
     ' "$input_lua" >"$tmp"
     mv -f "$tmp" "$input_lua"
     log_ok "$(_m "Teclado actualizado en local/input.local.lua (${DETECTED_KBD_BACKEND}): kb_layout=\"$lay\" kb_variant=\"$var\"" "Keyboard updated in local/input.local.lua (${DETECTED_KBD_BACKEND}): kb_layout=\"$lay\" kb_variant=\"$var\"")"

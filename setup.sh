@@ -15,6 +15,7 @@ PATHS_FILE="$SCRIPT_DIR/sdata/manifests/dots.txt"
 QUICKSHELL_REPO="${QUICKSHELL_REPO:-https://github.com/Criperto/Quickshell-config.git}"
 HYPRLAND_REPO="${HYPRLAND_REPO:-https://github.com/Criperto/Hyprland-config.git}"
 NOTES_REPO="${NOTES_REPO:-https://github.com/Criperto/notes.git}"
+OS_REPO="${OS_REPO:-https://github.com/Criperto/CripertoShell.git}"
 REPO_BRANCH="${REPO_BRANCH:-main}"
 QUICKSHELL_BRANCH="${QUICKSHELL_BRANCH:-}"
 HYPRLAND_BRANCH="${HYPRLAND_BRANCH:-}"
@@ -29,12 +30,26 @@ XDG_STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
 CRIPERTO_STATE_DIR="${CRIPERTO_STATE_DIR:-$XDG_STATE_HOME/criperto-os}"
 BASELINE_DIR="$CRIPERTO_STATE_DIR/baseline"
 MANIFEST_FILE="$CRIPERTO_STATE_DIR/manifest.tsv"
+REPOS_STATE_FILE="$CRIPERTO_STATE_DIR/repos-state.env"
+DOTS_HASHES_FILE="$CRIPERTO_STATE_DIR/dots-hashes.tsv"
+HYPR_TRACKED_FILE="$CRIPERTO_STATE_DIR/hypr-tracked.manifest"
+UPDATE_BACKUPS_DIR="$CRIPERTO_STATE_DIR/update-backups"
 SYSTEM_CHANGES_FILE="$CRIPERTO_STATE_DIR/system-changes.env"
 PREV_GSETTINGS_FILE="$CRIPERTO_STATE_DIR/prev-gsettings.env"
 
 AUTO_YES="${AUTO_YES:-0}"
 CHECK_ONLY="${CHECK_ONLY:-0}"
+UPDATE_MODE="${UPDATE_MODE:-0}"
+CHECK_UPDATES="${CHECK_UPDATES:-0}"
+CHECK_JSON="${CHECK_JSON:-0}"
+STARTUP_CHECK="${STARTUP_CHECK:-0}"
+PAUSE_ON_EXIT="${PAUSE_ON_EXIT:-0}"
+ROLLBACK_UPDATE="${ROLLBACK_UPDATE:-0}"
+SKIP_OS_SELF_UPDATE="${SKIP_OS_SELF_UPDATE:-0}"
+UPDATE_DOTS="${UPDATE_DOTS:-ask}"
+CONFLICT_POLICY="${CONFLICT_POLICY:-ask}"
 UNINSTALL="${UNINSTALL:-0}"
+_ORIG_ARGS=("$@")
 REMOVE_GTK4_LIVE_CSS="${REMOVE_GTK4_LIVE_CSS:-0}"
 SKIP_PKGS="${SKIP_PKGS:-0}"
 SKIP_CLONE="${SKIP_CLONE:-0}"
@@ -70,6 +85,7 @@ TUI_UNINSTALL_GTK4_DECIDED="${TUI_UNINSTALL_GTK4_DECIDED:-0}"
 TUI_UNINSTALL_OTHER_USERS="${TUI_UNINSTALL_OTHER_USERS:-}"
 TUI_UNINSTALL_EXIT_HYPR="${TUI_UNINSTALL_EXIT_HYPR:-}"
 PARU_AUR_URL="${PARU_AUR_URL:-https://aur.archlinux.org/paru.git}"
+CRIPERTO_PACMAN_SERVER="${CRIPERTO_PACMAN_SERVER:-https://github.com/Criperto/notes/releases/download/repo}"
 GTK4_LIVE_CSS_URL="https://github.com/saneaspect/gtk4-live-css"
 GTK4_LIVE_CSS_README_RAW="https://raw.githubusercontent.com/saneaspect/gtk4-live-css/main/README.md"
 GTK4_LIVE_CSS_SERVER="https://github.com/saneaspect/gtk4-live-css/releases/download/repo"
@@ -102,6 +118,12 @@ Opciones:
       --no-mouse      Deshabilita soporte de clicks con mouse en la TUI
       --no-caffeine   No inhibe la suspensión/apagado de pantalla durante la instalación
       --check-only    Solo verifica entorno, repos y enlaces (sin modificar archivos)
+      --update        Actualiza CripertoShell, defaults/scripts de Hyprland y dotfiles opcionales
+      --check-updates Comprueba si hay actualizaciones remotas (usar --json para salida JSON)
+      --rollback      Restaura el respaldo de actualización más reciente (update-backups/)
+      --update-dots=MODO  Modo para OS/dots/: none | infra | all | <csv> (default: ask)
+      --conflict-policy=P Política de conflictos en OS/dots/: ask | keep | new | backup-overwrite
+      --pause-on-exit Espera Enter al finalizar --update (útil en ventanas de terminal)
       --uninstall     Desinstala CripertoOS restaurando estado previo (sin quitar paquetes generales)
       --remove-gtk4-live-css Con --uninstall, revierte gtk4-live-css a gtk4 oficial sin preguntar
       --skip-pkgs     Omite instalación de paquetes (sdata/manifests/packages.txt)
@@ -146,6 +168,12 @@ Options:
       --no-mouse      Disable mouse click support in the TUI
       --no-caffeine   Do not inhibit system sleep/idle during installation
       --check-only    Verify environment, repos and symlinks only (no file changes)
+      --update        Update CripertoShell, Hyprland defaults/scripts and optional dotfiles
+      --check-updates Check for available upstream updates (--json for machine output)
+      --rollback      Restore the most recent update backup from update-backups/
+      --update-dots=MODE  Optional OS/dots/ mode: none | infra | all | <csv> (default: ask)
+      --conflict-policy=P Conflict handling for OS/dots/: ask | keep | new | backup-overwrite
+      --pause-on-exit Wait for Enter after --update finishes (useful in terminal popups)
       --uninstall     Uninstall CripertoOS and restore previous state (keeps general packages)
       --remove-gtk4-live-css With --uninstall, revert gtk4-live-css to official gtk4 without prompting
       --skip-pkgs     Skip package installation (sdata/manifests/packages.txt)
@@ -192,6 +220,17 @@ _parse_args() {
             --no-mouse)         TUI_MOUSE=0; shift ;;
             --no-caffeine)      NO_CAFFEINE=1; shift ;;
             --check-only)       CHECK_ONLY=1; shift ;;
+            --update)           UPDATE_MODE=1; shift ;;
+            --check-updates|--check) CHECK_UPDATES=1; shift ;;
+            --json)             CHECK_JSON=1; shift ;;
+            --startup)          STARTUP_CHECK=1; shift ;;
+            --pause-on-exit)    PAUSE_ON_EXIT=1; shift ;;
+            --rollback)         ROLLBACK_UPDATE=1; shift ;;
+            --skip-os-self-update) SKIP_OS_SELF_UPDATE=1; shift ;;
+            --update-dots=*)    UPDATE_DOTS="${1#*=}"; shift ;;
+            --update-dots)      [[ $# -ge 2 ]] || { echo "Missing value for $1" >&2; exit 1; }; UPDATE_DOTS="$2"; shift 2 ;;
+            --conflict-policy=*) CONFLICT_POLICY="${1#*=}"; shift ;;
+            --conflict-policy)  [[ $# -ge 2 ]] || { echo "Missing value for $1" >&2; exit 1; }; CONFLICT_POLICY="$2"; shift 2 ;;
             --uninstall)        UNINSTALL=1; shift ;;
             --remove-gtk4-live-css) REMOVE_GTK4_LIVE_CSS=1; shift ;;
             --skip-pkgs)        SKIP_PKGS=1; shift ;;
@@ -254,6 +293,7 @@ for _crip_mod in \
     sdata/steps/08_multiuser.sh \
     sdata/steps/90_uninstall.sh \
     sdata/steps/99_verify.sh \
+    sdata/steps/10_update.sh \
     sdata/tui/i18n.sh \
     sdata/tui/draw.sh \
     sdata/tui/diagnostics.sh \
@@ -283,6 +323,28 @@ fi
 main() {
     _tui_detect_lang
     _ensure_utf8_ctype
+    if [[ "$CHECK_UPDATES" -eq 1 ]]; then
+        phase_check_updates
+        exit $?
+    fi
+    if [[ "$ROLLBACK_UPDATE" -eq 1 ]]; then
+        phase_update_rollback
+        exit $?
+    fi
+    if [[ "$UPDATE_MODE" -eq 1 ]]; then
+        if [[ "$TEST_MODE" -eq 0 ]]; then
+            mkdir -p "$CRIPERTO_STATE_DIR"
+            printf '%s\n' "$SCRIPT_DIR" > "$CRIPERTO_STATE_DIR/installer-dir"
+            _start_caffeine_inhibit || true
+        fi
+        local upd_rc=0
+        phase_update || upd_rc=$?
+        if [[ "$PAUSE_ON_EXIT" -eq 1 && -t 0 ]]; then
+            printf "\n  "
+            read -r -p "$(_m "Presioná Enter para cerrar esta ventana..." "Press Enter to close this window...")" _ || true
+        fi
+        exit "$upd_rc"
+    fi
     if [[ "$UNINSTALL" -eq 0 && "$CHECK_ONLY" -eq 0 && "$TEST_MODE" -eq 0 ]]; then
         mkdir -p "$CRIPERTO_STATE_DIR"
         printf '%s\n' "$SCRIPT_DIR" > "$CRIPERTO_STATE_DIR/installer-dir"

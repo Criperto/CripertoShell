@@ -81,6 +81,10 @@ chmod +x setup.sh
 Opciones útiles:
 
 - `./setup.sh --yes`: acepta confirmaciones automáticamente.
+- `./setup.sh --update` (o comando instalado `criperto-update`): actualiza `CripertoShell` (sin tocar `~/.config/cripertoshell/*.conf`), base/scripts de `Hyprland-config` (manteniendo `local/*.local.lua`), ofrece actualizar opcionalmente `OS/dots/` con protección 3-way por hash, y detecta/instala únicamente paquetes nuevos faltantes de `packages.txt`.
+- `./setup.sh --check-updates [--json]`: verifica novedades remotas sin modificar archivos.
+- `./setup.sh --rollback`: revierte al respaldo incremental más reciente en `~/.local/state/criperto-os/update-backups/`.
+- `./setup.sh --update-dots=none|infra|all|<lista>` / `--conflict-policy=ask|keep|new|backup-overwrite`: controla el alcance opcional sobre `OS/dots/`.
 - `./setup.sh --qs-branch=<rama>` / `--hypr-branch=<rama>`: fuerza la rama git a clonar individualmente para `Quickshell-config` o `Hyprland-config` (omitiendo copias locales incluidas en el paquete).
 - `./setup.sh --skip-pkgs`: omite instalación vía `paru` (útil si ya instalaste `sdata/manifests/packages.txt`).
 - `./setup.sh --skip-clone`: usa los repositorios ya presentes en `~/.config/quickshell` y `~/.config/hypr`.

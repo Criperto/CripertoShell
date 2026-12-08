@@ -41,7 +41,7 @@ _create_backup_and_manifest() {
     _snapshot_path ".gtkrc-2.0" "$HOME/.gtkrc-2.0"
     _snapshot_path ".local/share/themes/CripertoGTK" "$XDG_DATA_HOME/themes/CripertoGTK"
     _snapshot_path ".local/share/themes/CripertoBridge" "$XDG_DATA_HOME/themes/CripertoBridge"
-    for cli in qs-helper qs-reload qs-slurp qs-wlogout qs-custom-launcher qs-lock qs-shortcuts qs-menu qs-files qs-asksudo; do
+    for cli in qs-helper qs-reload qs-slurp qs-wlogout qs-custom-launcher qs-lock qs-shortcuts qs-menu qs-files qs-asksudo criperto-update; do
         _snapshot_path ".local/bin/$cli" "$HOME/.local/bin/$cli"
     done
 
@@ -191,6 +191,69 @@ phase_dotfiles() {
     fi
 
     _fix_symlinks
+    _record_dots_hashes
     log_ok "$(_m "Dotfiles genéricos y symlinks dinámicos aplicados" "Generic dotfiles and dynamic symlinks applied")"
+}
+
+_dot_classify_tier() {
+    local rel="$1"
+    case "$rel" in
+        .config/uwsm/*|.config/matugen/*|.config/Kvantum/*|.config/qt5ct/qss/*|.config/qt6ct/qss/*|.config/qt5ct/colors/*|.config/qt6ct/colors/*|.config/qt5ct/style-colors.conf|.config/qt6ct/style-colors.conf|.config/xdg-desktop-portal/*|.config/gtk-4.0/windows-assets/*|.config/gtk-3.0/colors.css|.config/gtk-4.0/colors.css|.config/gtk-4.0/gtk.css|.config/gtk-4.0/gtk-dark.css|.config/gtk-4.0/assets/*)
+            printf 'infra\n'
+            ;;
+        .config/kitty/*|.config/ghostty/*|.config/alacritty/*|.config/foot/*|.config/wezterm/*)
+            printf 'terminals\n'
+            ;;
+        .config/gtk-3.0/settings.ini|.config/gtk-4.0/settings.ini|.config/qt5ct/qt5ct.conf|.config/qt6ct/qt6ct.conf|.config/xsettingsd/*|.config/fontconfig/*|.gtkrc-2.0)
+            printf 'appearance\n'
+            ;;
+        .config/fastfetch/*|.config/mpv/*)
+            printf 'apps\n'
+            ;;
+        *)
+            printf 'apps\n'
+            ;;
+    esac
+}
+
+_dot_render_upstream_file() {
+    local src="$1"
+    local dst="$2"
+    cp -f "$src" "$dst"
+    case "$src" in
+        */qt5ct/qt5ct.conf|*/qt6ct/qt6ct.conf|*/wal/backends/pywal-matugen.hook)
+            sed -i "s|__HOME__|$HOME|g" "$dst"
+            ;;
+    esac
+}
+
+_dot_resolve_target_path() {
+    local rel="$1"
+    case "$rel" in
+        .config/*)       printf '%s\n' "$XDG_CONFIG_HOME/${rel#.config/}" ;;
+        .local/share/*)  printf '%s\n' "$XDG_DATA_HOME/${rel#.local/share/}" ;;
+        *)               printf '%s\n' "$HOME/$rel" ;;
+    esac
+}
+
+_record_dots_hashes() {
+    [[ -d "$HOME_SRC" ]] || return 0
+    mkdir -p "$CRIPERTO_STATE_DIR"
+    local tmp_tsv
+    tmp_tsv="$(mktemp)"
+    local src rel dst tier sha
+    while IFS= read -r -d '' src; do
+        rel="${src#"$HOME_SRC/"}"
+        case "$rel" in
+            .config/quickshell/*|.config/hypr/*|.local/bin/*) continue ;;
+        esac
+        dst="$(_dot_resolve_target_path "$rel")"
+        if [[ -f "$dst" ]]; then
+            sha="$(sha256sum "$dst" 2>/dev/null | awk '{print $1}')"
+            tier="$(_dot_classify_tier "$rel")"
+            printf '%s\t%s\t%s\n' "$rel" "$sha" "$tier" >> "$tmp_tsv"
+        fi
+    done < <(find "$HOME_SRC" -type f -print0 | LC_ALL=C sort -z)
+    mv -f "$tmp_tsv" "$DOTS_HASHES_FILE"
 }
 

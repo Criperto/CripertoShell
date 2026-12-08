@@ -166,6 +166,7 @@ _uninstall_user_tree() {
         "$target_home/.local/bin/qs-menu" \
         "$target_home/.local/bin/qs-files" \
         "$target_home/.local/bin/qs-asksudo" \
+        "$target_home/.local/bin/criperto-update" \
         "$cache_dir/rembg_models" \
         "$cache_dir/qs-wallpaper" \
         "$cache_dir/wal" \
@@ -285,7 +286,7 @@ _uninstall_skel() {
             changed=1
         fi
     done
-    for cli in qs-helper qs-reload qs-slurp qs-wlogout qs-custom-launcher qs-lock qs-shortcuts qs-menu qs-files qs-asksudo; do
+    for cli in qs-helper qs-reload qs-slurp qs-wlogout qs-custom-launcher qs-lock qs-shortcuts qs-menu qs-files qs-asksudo criperto-update; do
         if _sys_exec "$SKEL_DIR" test -e "$SKEL_DIR/.local/bin/$cli" || _sys_exec "$SKEL_DIR" test -L "$SKEL_DIR/.local/bin/$cli"; then
             _sys_exec "$SKEL_DIR" rm -f "$SKEL_DIR/.local/bin/$cli"
             changed=1
@@ -302,9 +303,12 @@ _uninstall_skel() {
 _uninstall_system_layer() {
     local conf="${PACMAN_CONF:-/etc/pacman.conf}"
 
-    # 1) Revertir IgnorePkg = noctalia-qs si nosotros lo añadimos
+    # 1) Revertir IgnorePkg = noctalia-qs y repo [criperto] si nosotros los añadimos
     if [[ -f "$SYSTEM_CHANGES_FILE" ]] && grep -q '^ADDED_IGNORE_noctalia_qs=1' "$SYSTEM_CHANGES_FILE"; then
         _pacman_conf_remove_ignorepkg "noctalia-qs" "$conf"
+    fi
+    if [[ -f "$SYSTEM_CHANGES_FILE" ]] && grep -q '^ADDED_CRIPERTO_REPO=1' "$SYSTEM_CHANGES_FILE"; then
+        _remove_pacman_criperto_repo "$conf"
     fi
 
     # 2) Restaurar archivos de sistema heredados si existieran en manifest.tsv
@@ -328,7 +332,7 @@ _uninstall_system_layer() {
 
     # 3) Remover binarios compartidos, wallpaper global, hook de pacman y backends matugen
     local f
-    for f in qs-helper qs-reload qs-slurp qs-wlogout qs-custom-launcher qs-lock qs-shortcuts qs-menu qs-files qs-asksudo criperto-user-init; do
+    for f in qs-helper qs-reload qs-slurp qs-wlogout qs-custom-launcher qs-lock qs-shortcuts qs-menu qs-files qs-asksudo criperto-update criperto-user-init; do
         if _sys_exec "$SYS_LOCAL_BIN" test -e "$SYS_LOCAL_BIN/$f" || _sys_exec "$SYS_LOCAL_BIN" test -L "$SYS_LOCAL_BIN/$f"; then
             _sys_exec "$SYS_LOCAL_BIN" rm -f "$SYS_LOCAL_BIN/$f"
             log_ok "$(_m "Removido" "Removed") $SYS_LOCAL_BIN/$f"
