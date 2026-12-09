@@ -1303,8 +1303,33 @@ phase_update() {
     if [[ -f "$qs_dir/scripts/setup/post-update.sh" ]]; then
         _snapshot_path ".config/cripertoshell" "$XDG_CONFIG_HOME/cripertoshell"
         chmod +x "$qs_dir/scripts/setup/post-update.sh" 2>/dev/null || true
-        log_info "$(_m "Sincronizando enlaces, temas y qs-helper (post-update)..." "Syncing symlinks, themes & qs-helper (post-update)...")"
-        bash "$qs_dir/scripts/setup/post-update.sh" --refresh-themes "$qs_dir" "$XDG_CONFIG_HOME/cripertoshell" || true
+        log_info "$(_m "Sincronizando enlaces, temas GTK/Qt y qs-helper (post-update)..." "Syncing symlinks, GTK/Qt themes & qs-helper (post-update)...")"
+        local -a post_args=("$qs_dir" "$XDG_CONFIG_HOME/cripertoshell")
+        [[ "${REPAIR_MODE:-0}" -eq 1 ]] && post_args=("--refresh-themes" "${post_args[@]}")
+        bash "$qs_dir/scripts/setup/post-update.sh" "${post_args[@]}" || true
+    fi
+
+    # Limpiar restos antiguos de temas con ownership distinto si existen en cola
+    local theme_cleanup_q="$CRIPERTO_STATE_DIR/pending-theme-cleanup"
+    if [[ -s "$theme_cleanup_q" ]]; then
+        local remain_lines=() tr
+        while IFS= read -r tr; do
+            [[ -n "$tr" && -e "$tr" ]] || continue
+            chmod -R u+rwX "$tr" 2>/dev/null || true
+            rm -rf "$tr" 2>/dev/null || true
+            if [[ -e "$tr" ]]; then
+                if _user_can_sudo && _upd_init_sudo_askpass_preferred; then
+                    _sudo rm -rf "$tr" 2>/dev/null || true
+                fi
+            fi
+            [[ -e "$tr" ]] && remain_lines+=("$tr")
+        done < "$theme_cleanup_q"
+        if [[ "${#remain_lines[@]}" -gt 0 ]]; then
+            printf '%s\n' "${remain_lines[@]}" > "$theme_cleanup_q"
+            log_warn "$(_m "Quedaron residuos de tema con otro dueño; podés limpiarlos con: sudo rm -rf ${remain_lines[*]}" "Leftover theme directories with foreign ownership; clean up with: sudo rm -rf ${remain_lines[*]}")"
+        else
+            rm -f "$theme_cleanup_q"
+        fi
     fi
 
     # Paso 3: Hyprland (defaults/, conf/, hyprland.lua + sobrescritura de scripts/; conserva local/*.local.lua)

@@ -14,10 +14,22 @@ phase_themes() {
     mkdir -p "$themes_dst"
     for theme in CripertoGTK CripertoBridge; do
         if [[ -d "$themes_src/$theme" ]]; then
-            rm -rf "$themes_dst/$theme"
-            cp -a "$themes_src/$theme" "$themes_dst/$theme"
-            find "$themes_dst/$theme" -name 'assets' -type d -exec sh -c 'rm -f "$1/assets"' _ {} \;
-            log_ok "$(_m "Tema copiado como archivos reales:" "Theme copied as real files:") $themes_dst/$theme"
+            local dst_theme="$themes_dst/$theme"
+            if [[ -L "$dst_theme" ]]; then
+                rm -f "$dst_theme" 2>/dev/null || true
+            elif [[ -e "$dst_theme" ]]; then
+                chmod -R u+rwX "$dst_theme" 2>/dev/null || true
+                if ! rm -rf "$dst_theme" 2>/dev/null || [[ -e "$dst_theme" ]]; then
+                    local trash="$themes_dst/.${theme}.trash.$$"
+                    if mv "$dst_theme" "$trash" 2>/dev/null; then
+                        rm -rf "$trash" 2>/dev/null || _sudo rm -rf "$trash" 2>/dev/null || true
+                    fi
+                fi
+            fi
+            cp -a --no-preserve=ownership "$themes_src/$theme" "$dst_theme"
+            chmod -R u+rwX "$dst_theme" 2>/dev/null || true
+            find "$dst_theme" -name 'assets' -type d -exec sh -c 'rm -f "$1/assets"' _ {} \; 2>/dev/null || true
+            log_ok "$(_m "Tema copiado como archivos reales:" "Theme copied as real files:") $dst_theme"
         else
             log_warn "$(_m "No se encontró fuente de tema:" "Theme source not found:") $themes_src/$theme"
         fi
