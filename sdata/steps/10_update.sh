@@ -746,20 +746,34 @@ phase_update() {
     _upd_resolve_repo_vars
     log_step "$(_m "Actualización CripertoOS (CripertoShell + Hyprland + Dotfiles)" "CripertoOS Update (CripertoShell + Hyprland + Dotfiles)")"
 
-    # Paso 0: auto-actualizar el propio repo CripertoOS si tiene .git limpio
-    if [[ "$SKIP_OS_SELF_UPDATE" -eq 0 && -d "$SCRIPT_DIR/.git" ]]; then
-        if [[ -z "$(git -C "$SCRIPT_DIR" status --porcelain 2>/dev/null || true)" ]]; then
-            local before_os_sha after_os_sha
-            before_os_sha="$(git -C "$SCRIPT_DIR" rev-parse HEAD 2>/dev/null || true)"
-            if GIT_TERMINAL_PROMPT=0 git -C "$SCRIPT_DIR" pull --ff-only origin "$UPD_OS_BRANCH" >/dev/null 2>&1; then
-                after_os_sha="$(git -C "$SCRIPT_DIR" rev-parse HEAD 2>/dev/null || true)"
-                if [[ -n "$before_os_sha" && "$before_os_sha" != "$after_os_sha" ]]; then
-                    log_ok "$(_m "CripertoOS actualizado ($before_os_sha -> $after_os_sha); relanzando..." "CripertoOS updated ($before_os_sha -> $after_os_sha); restarting...")"
-                    exec bash "$SCRIPT_DIR/setup.sh" "${_ORIG_ARGS[@]}" --skip-os-self-update
+    # Paso 0: auto-actualizar CripertoOS (git limpio o copia OS.zip vía caché espejo)
+    if [[ "$SKIP_OS_SELF_UPDATE" -eq 0 ]]; then
+        if [[ -d "$SCRIPT_DIR/.git" ]]; then
+            if [[ -z "$(git -C "$SCRIPT_DIR" status --porcelain 2>/dev/null || true)" ]]; then
+                local before_os_sha after_os_sha
+                before_os_sha="$(git -C "$SCRIPT_DIR" rev-parse HEAD 2>/dev/null || true)"
+                if GIT_TERMINAL_PROMPT=0 git -C "$SCRIPT_DIR" pull --ff-only origin "$UPD_OS_BRANCH" >/dev/null 2>&1; then
+                    after_os_sha="$(git -C "$SCRIPT_DIR" rev-parse HEAD 2>/dev/null || true)"
+                    if [[ -n "$before_os_sha" && "$before_os_sha" != "$after_os_sha" ]]; then
+                        log_ok "$(_m "CripertoOS actualizado ($before_os_sha -> $after_os_sha); relanzando..." "CripertoOS updated ($before_os_sha -> $after_os_sha); restarting...")"
+                        exec bash "$SCRIPT_DIR/setup.sh" "${_ORIG_ARGS[@]}" --skip-os-self-update
+                    fi
                 fi
+            else
+                log_warn "$(_m "CripertoOS en $SCRIPT_DIR tiene cambios sin commitear; se usa el estado local." "CripertoOS at $SCRIPT_DIR has uncommitted changes; keeping current checkout.")"
             fi
         else
-            log_warn "$(_m "CripertoOS en $SCRIPT_DIR tiene cambios sin commitear; se usa el estado local." "CripertoOS at $SCRIPT_DIR has uncommitted changes; keeping current checkout.")"
+            local cur_os_sha os_rem_sha os_cache="$XDG_CACHE_HOME/criperto-repos/CripertoShell"
+            cur_os_sha="$(_upd_read_state_var "OS_COMMIT" "$(_read_repo_commit "$SCRIPT_DIR" "BUNDLE_OS_COMMIT")")"
+            os_rem_sha="$(timeout 6 env GIT_TERMINAL_PROMPT=0 git ls-remote "$UPD_OS_REPO" "refs/heads/$UPD_OS_BRANCH" 2>/dev/null | awk '{print $1; exit}' || true)"
+            if [[ -n "$os_rem_sha" && "$os_rem_sha" != "$cur_os_sha" ]]; then
+                if _upd_fetch_mirror_repo "$UPD_OS_REPO" "$UPD_OS_BRANCH" "$os_cache" "CripertoOS"; then
+                    mkdir -p "$CRIPERTO_STATE_DIR"
+                    printf '%s\n' "$os_cache" > "$CRIPERTO_STATE_DIR/installer-dir"
+                    log_ok "$(_m "CripertoOS actualizado ($UPD_OS_BRANCH); relanzando..." "CripertoOS updated ($UPD_OS_BRANCH); restarting...")"
+                    exec bash "$os_cache/setup.sh" "${_ORIG_ARGS[@]}" --skip-os-self-update
+                fi
+            fi
         fi
     fi
 
@@ -833,6 +847,8 @@ phase_update() {
 
     # Paso 5: Symlinks, estado, /etc/skel y recarga en vivo (con guardia lockscreen)
     log_step "$(_m "Paso 4/4: Symlinks, capa compartida y recarga en vivo" "Step 4/4: Symlinks, shared layer & live reload")"
+    _DEPLOYED_QS_BRANCH="$UPD_QS_BRANCH"
+    _DEPLOYED_HYPR_BRANCH="$UPD_HYPR_BRANCH"
     _fix_symlinks
     _write_repos_state
     _upd_sync_system_layer_if_possible

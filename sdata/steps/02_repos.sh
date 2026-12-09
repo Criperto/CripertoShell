@@ -210,6 +210,8 @@ _deploy_quickshell_clean() {
 
     if [[ "$SKIP_CLONE" -eq 1 ]]; then
         if [[ -n "$local_fallback" ]] && _extract_cripertoshell_only "$local_fallback" "$dest"; then
+            _DEPLOYED_QS_COMMIT="$(_read_repo_commit "$local_fallback" "BUNDLE_QS_COMMIT")"
+            _DEPLOYED_QS_BRANCH="$(_read_repo_branch "$local_fallback" "BUNDLE_QS_BRANCH")"
             log_ok "$(_m "CripertoShell instalado limpio desde copia local ($local_fallback)" "CripertoShell installed cleanly from local copy ($local_fallback)")"
         elif [[ -f "$dest/CripertoShell/shell.qml" ]]; then
             log_info "$(_m "Quickshell-config omitido por --skip-clone" "Quickshell-config skipped by --skip-clone")"
@@ -223,6 +225,7 @@ _deploy_quickshell_clean() {
     # Chequear silenciosamente si ya está en local primero (si no se forzó otra rama)
     if [[ "$explicit" -eq 0 && -n "$local_fallback" ]] && _extract_cripertoshell_only "$local_fallback" "$dest"; then
         _DEPLOYED_QS_COMMIT="$(_read_repo_commit "$local_fallback" "BUNDLE_QS_COMMIT")"
+        _DEPLOYED_QS_BRANCH="$(_read_repo_branch "$local_fallback" "BUNDLE_QS_BRANCH")"
         log_ok "$(_m "CripertoShell desplegado limpio desde copia local ($local_fallback)" "CripertoShell cleanly deployed from local copy ($local_fallback)")"
         return 0
     fi
@@ -253,11 +256,14 @@ _deploy_quickshell_clean() {
 
     if [[ "$fetched" -eq 1 ]] && _extract_cripertoshell_only "$repo_cache" "$dest"; then
         _DEPLOYED_QS_COMMIT="$(_read_repo_commit "$repo_cache")"
+        _DEPLOYED_QS_BRANCH="$branch"
         log_ok "$(_m "CripertoShell desplegado limpio en $dest/CripertoShell (rama: $branch)" "CripertoShell cleanly deployed to $dest/CripertoShell (branch: $branch)")"
         return 0
     fi
 
     if [[ "$explicit" -eq 0 && -n "$local_fallback" ]] && _extract_cripertoshell_only "$local_fallback" "$dest"; then
+        _DEPLOYED_QS_COMMIT="$(_read_repo_commit "$local_fallback" "BUNDLE_QS_COMMIT")"
+        _DEPLOYED_QS_BRANCH="$(_read_repo_branch "$local_fallback" "BUNDLE_QS_BRANCH")"
         log_ok "$(_m "CripertoShell desplegado limpio desde paquete local ($local_fallback)" "CripertoShell cleanly deployed from local bundle ($local_fallback)")"
         return 0
     fi
@@ -313,15 +319,29 @@ _write_repos_state() {
     local hypr_cache="$XDG_CACHE_HOME/criperto-repos/Hyprland-config"
 
     local os_branch os_commit qs_branch qs_commit qs_mode hypr_branch hypr_commit hypr_mode
-    os_branch="$(_read_repo_branch "$SCRIPT_DIR" "BUNDLE_OS_BRANCH")"
+    if [[ "${_REPO_BRANCH_EXPLICIT:-0}" -eq 1 ]]; then
+        os_branch="$REPO_BRANCH"
+    else
+        os_branch="$(_read_repo_branch "$SCRIPT_DIR" "BUNDLE_OS_BRANCH")"
+    fi
     [[ -n "$os_branch" ]] || os_branch="${REPO_BRANCH:-main}"
     os_commit="$(_read_repo_commit "$SCRIPT_DIR" "BUNDLE_OS_COMMIT")"
 
-    qs_branch="$(_quickshell_target_branch)"
+    qs_branch=""
+    if _quickshell_branch_explicit; then
+        qs_branch="$(_quickshell_target_branch)"
+    elif [[ -d "$qs_dir/.git" ]]; then
+        qs_branch="$(_read_repo_branch "$qs_dir")"
+    elif [[ -n "${_DEPLOYED_QS_BRANCH:-}" ]]; then
+        qs_branch="$_DEPLOYED_QS_BRANCH"
+    elif [[ -r "$REPOS_STATE_FILE" ]]; then
+        qs_branch="$(awk -F'=' '/^QS_BRANCH=/{print $2; exit}' "$REPOS_STATE_FILE" 2>/dev/null || true)"
+    fi
+    [[ -n "$qs_branch" ]] || qs_branch="$(_read_repo_branch "$qs_cache" "BUNDLE_QS_BRANCH")"
+    [[ -n "$qs_branch" ]] || qs_branch="$(_quickshell_target_branch)"
+
     if [[ -d "$qs_dir/.git" ]]; then
         qs_mode="git"
-        qs_branch="$(_read_repo_branch "$qs_dir")"
-        [[ -n "$qs_branch" ]] || qs_branch="$(_quickshell_target_branch)"
         qs_commit="$(_read_repo_commit "$qs_dir")"
     else
         qs_mode="clean"
@@ -331,11 +351,21 @@ _write_repos_state() {
         fi
     fi
 
-    hypr_branch="$(_hyprland_target_branch)"
+    hypr_branch=""
+    if _hyprland_branch_explicit; then
+        hypr_branch="$(_hyprland_target_branch)"
+    elif [[ -d "$hypr_dir/.git" ]]; then
+        hypr_branch="$(_read_repo_branch "$hypr_dir")"
+    elif [[ -n "${_DEPLOYED_HYPR_BRANCH:-}" ]]; then
+        hypr_branch="$_DEPLOYED_HYPR_BRANCH"
+    elif [[ -r "$REPOS_STATE_FILE" ]]; then
+        hypr_branch="$(awk -F'=' '/^HYPR_BRANCH=/{print $2; exit}' "$REPOS_STATE_FILE" 2>/dev/null || true)"
+    fi
+    [[ -n "$hypr_branch" ]] || hypr_branch="$(_read_repo_branch "$hypr_cache" "BUNDLE_HYPR_BRANCH")"
+    [[ -n "$hypr_branch" ]] || hypr_branch="$(_hyprland_target_branch)"
+
     if [[ -d "$hypr_dir/.git" ]]; then
         hypr_mode="git"
-        hypr_branch="$(_read_repo_branch "$hypr_dir")"
-        [[ -n "$hypr_branch" ]] || hypr_branch="$(_hyprland_target_branch)"
         hypr_commit="$(_read_repo_commit "$hypr_dir")"
     else
         hypr_mode="clean"
@@ -394,6 +424,7 @@ _sync_repo() {
         _deploy_local_repo_copy "$local_fallback" "$dest" "$name"
         [[ "$name" == "hypr" ]] && {
             _DEPLOYED_HYPR_COMMIT="$(_read_repo_commit "$local_fallback" "BUNDLE_HYPR_COMMIT")"
+            _DEPLOYED_HYPR_BRANCH="$(_read_repo_branch "$local_fallback" "BUNDLE_HYPR_BRANCH")"
             _record_hypr_tracked_files "$local_fallback"
         }
         log_ok "$(_m "$label desplegado limpio desde copia local ($local_fallback)" "$label cleanly deployed from local copy ($local_fallback)")"
@@ -414,6 +445,7 @@ _sync_repo() {
         mv "$tmp_clone" "$dest"
         [[ "$name" == "hypr" ]] && {
             _DEPLOYED_HYPR_COMMIT="$(_read_repo_commit "$dest")"
+            _DEPLOYED_HYPR_BRANCH="$branch"
             _record_hypr_tracked_files "$dest"
         }
         log_ok "$(_m "$label clonado desde GitHub (rama: $branch)" "$label cloned from GitHub (branch: $branch)")"
@@ -423,6 +455,11 @@ _sync_repo() {
     rm -rf "$tmp_clone"
     if [[ "$explicit" -eq 0 && -n "$local_fallback" ]]; then
         _deploy_local_repo_copy "$local_fallback" "$dest" "$name"
+        [[ "$name" == "hypr" ]] && {
+            _DEPLOYED_HYPR_COMMIT="$(_read_repo_commit "$local_fallback" "BUNDLE_HYPR_COMMIT")"
+            _DEPLOYED_HYPR_BRANCH="$(_read_repo_branch "$local_fallback" "BUNDLE_HYPR_BRANCH")"
+            _record_hypr_tracked_files "$local_fallback"
+        }
         log_ok "$(_m "$label desplegado limpio desde copia local ($local_fallback)" "$label cleanly deployed from local copy ($local_fallback)")"
         return 0
     fi
