@@ -576,7 +576,7 @@ _tui_screen_install_wizard() {
 _tui_detect_logout_context() {
     local mode="${1:-install}"
     local ask_hypr="${2:-0}"
-    if [[ "$mode" == "verify" ]]; then
+    if [[ "$mode" == "verify" || "$mode" == "update" ]]; then
         printf 'none'
         return 0
     fi
@@ -683,6 +683,8 @@ _tui_screen_summary() {
         if [[ "$mode" == "uninstall" ]]; then
             htxt="$(_t sum_uninst_ok)"
             [[ "$rc" -ne 0 ]] && { hcol="$TC_WARN"; htxt="$(_t sum_warn)"; }
+        elif [[ "$mode" == "update" && "$FAIL_COUNT" -eq 0 && "$WARN_COUNT" -eq 0 && "$rc" -eq 0 ]]; then
+            htxt="$(_t sum_upd_ok)"
         elif [[ "$FAIL_COUNT" -gt 0 || "$rc" -ne 0 ]]; then
             hcol="$TC_FAIL"
             htxt="$(_t sum_fail)"
@@ -872,6 +874,167 @@ _tui_screen_summary() {
         fi
     done
     _tui_leave_alt_screen
+}
+
+_tui_screen_update() {
+    _upd_load_updates_conf_defaults
+
+    local opt_dots=0
+    [[ "$UPDATE_DOTS" == "all" || "$UPDATE_DOTS" == "infra" ]] && opt_dots=1
+    local opt_pkgs=$(( SKIP_PKGS == 1 ? 0 : 1 ))
+    local opt_sys=$(( NO_SYSTEM_WIDE == 1 ? 0 : 1 ))
+    local can_sys=0
+    if _user_can_sudo || [[ "$EUID" -eq 0 ]]; then
+        can_sys=1
+    fi
+    local cursor=0
+
+    while true; do
+        local -a items=("up_dots" "up_pkgs")
+        [[ "$can_sys" -eq 1 ]] && items+=("up_sys")
+        items+=("up_go" "up_back")
+
+        local tot="${#items[@]}"
+        [[ "$cursor" -ge "$tot" ]] && cursor=$((tot - 1))
+
+        if ! _tui_check_min_size; then
+            _tui_read_key; local k="$_TUI_KEY"
+            [[ "$k" == "RESIZE" ]] && continue
+            [[ "$k" == "ESC" || "$k" == "CHAR:q" || "$k" == "CHAR:Q" ]] && return 1
+            continue
+        fi
+
+        _tui_paint_bg
+        local bw=$((TUI_COLS - 6))
+        [[ "$bw" -gt 88 ]] && bw=88
+        local left=$(( (TUI_COLS - bw) / 2 + 1 ))
+        local inner=$((bw - 4))
+        _tui_draw_topbar "$bw" "$left" 2
+
+        local r=6
+        local ut="$(_t upd_title)"
+        _tui_goto "$r" "$left"
+        printf '%s%s┌─ %s%s%s%s┐%s' \
+            "$TC_SURF" "$TC_ACC" "$TC_ACC$TC_BOLD" "$ut" "$TC_RST$TC_SURF$TC_ACC" \
+            "$(_tui_repeat '─' $((bw - 5 - ${#ut})))" "$TC_RST"
+        r=$((r + 1))
+
+        if [[ "${TEST_MODE:-0}" -eq 1 ]]; then
+            local dmsg="$(_tui_trunc "ℹ $(_t dry_notice)" "$inner")"
+            _tui_goto "$r" "$left"
+            printf '%s%s│%s %s%s%s %s│%s' "$TC_SURF" "$TC_ACC" "$TC_WARN$TC_BOLD" "$dmsg" "$(_tui_repeat ' ' $((inner - ${#dmsg})))" "$TC_SURF" "$TC_ACC" "$TC_RST"
+            r=$((r + 1))
+        fi
+
+        local info
+        for info in "$(_t upd_keep)" "$(_t upd_repos)"; do
+            local tinf="$(_tui_trunc "$info" "$inner")"
+            local col="$TC_TXT"
+            [[ "$info" == ✓* ]] && col="$TC_OK"
+            _tui_goto "$r" "$left"
+            printf '%s%s│%s %s%s%s %s│%s' "$TC_SURF" "$TC_ACC" "$col" "$tinf" "$(_tui_repeat ' ' $((inner - ${#tinf})))" "$TC_SURF" "$TC_ACC" "$TC_RST"
+            r=$((r + 1))
+        done
+
+        _tui_goto "$r" "$left"
+        printf '%s%s├%s┤%s' "$TC_SURF" "$TC_ACC" "$(_tui_repeat '─' $((bw - 2)))" "$TC_RST"
+        r=$((r + 1))
+
+        local start_row="$r"
+        local idx id rlbl pfx
+        for ((idx = 0; idx < tot; idx++)); do
+            id="${items[$idx]}"
+            case "$id" in
+                up_dots)
+                    pfx="$([[ "$opt_dots" -eq 1 ]] && printf '[x]' || printf '[ ]')"
+                    rlbl="  $pfx $(_t upd_opt_dots)"
+                    ;;
+                up_pkgs)
+                    pfx="$([[ "$opt_pkgs" -eq 1 ]] && printf '[x]' || printf '[ ]')"
+                    rlbl="  $pfx $(_t upd_opt_pkgs)"
+                    ;;
+                up_sys)
+                    pfx="$([[ "$opt_sys" -eq 1 ]] && printf '[x]' || printf '[ ]')"
+                    rlbl="  $pfx $(_t upd_opt_syswide)"
+                    ;;
+                up_go)   rlbl="  $(_t upd_btn_go)" ;;
+                up_back) rlbl="  $(_t btn_back)" ;;
+            esac
+            local tr="$(_tui_trunc "$rlbl" "$inner")"
+            _tui_goto "$r" "$left"
+            if [[ "$idx" -eq "$cursor" ]]; then
+                if [[ "$id" == "up_go" ]]; then
+                    printf '%s│%s %s%s%s │%s' "$TC_SURF$TC_ACC" "$TC_ACC_BG$TC_INK$TC_BOLD" "$tr" "$(_tui_repeat ' ' $((inner - ${#tr})))" "$TC_RST$TC_SURF$TC_ACC" "$TC_RST"
+                else
+                    printf '%s│%s%s▌%s%s%s%s %s│%s' "$TC_ELEV$TC_ACC" "$TC_ELEV$TC_ACC" "$TC_BOLD" "$TC_TXT" "$tr" "$(_tui_repeat ' ' $((inner - ${#tr})))" "$TC_RST$TC_ELEV" "$TC_ACC" "$TC_RST"
+                fi
+            else
+                printf '%s%s│%s %s%s%s %s│%s' "$TC_SURF" "$TC_ACC" "$TC_TXT" "$tr" "$(_tui_repeat ' ' $((inner - ${#tr})))" "$TC_SURF" "$TC_ACC" "$TC_RST"
+            fi
+            r=$((r + 1))
+        done
+
+        _tui_goto "$r" "$left"
+        printf '%s%s└%s┘%s' "$TC_SURF" "$TC_ACC" "$(_tui_repeat '─' $((bw - 2)))" "$TC_RST"
+        _tui_draw_footer_bar "$bw" "$left" "$(_t nav_wiz)"
+
+        local key
+        _tui_read_key; key="$_TUI_KEY"
+        if [[ "$key" == "MOUSE_LEFT" ]]; then
+            if _tui_topbar_lang_hit "$bw" "$left" 2; then
+                _tui_toggle_lang
+                continue
+            elif (( _TUI_MOUSE_Y >= start_row && _TUI_MOUSE_Y < start_row + tot && _TUI_MOUSE_X >= left && _TUI_MOUSE_X < left + bw )); then
+                cursor=$((_TUI_MOUSE_Y - start_row))
+                key="ENTER"
+            fi
+        fi
+
+        local cur_id="${items[$cursor]}"
+        case "$key" in
+            RESIZE) ;;
+            UP|CHAR:k|WHEEL_UP) cursor=$(( (cursor - 1 + tot) % tot )) ;;
+            DOWN|CHAR:j|TAB|WHEEL_DOWN) cursor=$(( (cursor + 1) % tot )) ;;
+            CHAR:l|CHAR:L) _tui_toggle_lang ;;
+            ESC|CHAR:q|CHAR:Q) return 1 ;;
+            ENTER|SPACE)
+                case "$cur_id" in
+                    up_dots) opt_dots=$((1 - opt_dots)) ;;
+                    up_pkgs) opt_pkgs=$((1 - opt_pkgs)) ;;
+                    up_sys)  opt_sys=$((1 - opt_sys)) ;;
+                    up_back) return 1 ;;
+                    up_go)
+                        _reset_log_counters
+                        UPDATE_MODE=1
+                        UPDATE_DOTS=$([[ "$opt_dots" -eq 1 ]] && echo "all" || echo "none")
+                        [[ "$CONFLICT_POLICY" == "ask" && "$opt_dots" -eq 0 ]] && CONFLICT_POLICY="new"
+                        SKIP_PKGS=$(( opt_pkgs == 1 ? 0 : 1 ))
+                        NO_SYSTEM_WIDE=$(( (can_sys == 1 && opt_sys == 1) ? 0 : 1 ))
+
+                        if [[ "${TEST_MODE:-0}" -eq 1 ]]; then
+                            _tui_start_exec_surface "[TEST] $(_t exec_update)" 5
+                            _tui_sim_update_pipeline
+                            _tui_finish_exec_surface
+                            _tui_screen_summary "update" 0 0
+                            printf '\n  [TEST] %s\n\n' "$(_t dry_done)"
+                            return 0
+                        fi
+
+                        _start_caffeine_inhibit || true
+                        if [[ "$opt_pkgs" -eq 1 || "$NO_SYSTEM_WIDE" -eq 0 ]]; then
+                            _tui_prepare_sudo_before_exec
+                        fi
+                        _tui_start_exec_surface "$(_t exec_update)" 5
+                        local urc=0
+                        phase_update || urc=$?
+                        _tui_finish_exec_surface
+                        _tui_screen_summary "update" "$urc" 0
+                        return "$urc"
+                        ;;
+                esac
+                ;;
+        esac
+    done
 }
 
 _tui_screen_uninstall() {
@@ -1341,9 +1504,12 @@ _tui_screen_home() {
     while true; do
         local -a opt_ids=()
         local -a opt_labels=()
-        if _tui_is_installed; then
-            opt_ids=("install" "verify" "uninstall" "quit")
-            opt_labels=("1) $(_t menu_install)" "2) $(_t menu_verify)" "3) $(_t menu_uninstall)" "4) $(_t menu_quit)")
+        if _tui_is_installed && [[ "${REINSTALL:-0}" -eq 0 ]]; then
+            opt_ids=("update" "install" "verify" "uninstall" "quit")
+            opt_labels=("1) $(_t menu_update)" "2) $(_t menu_reinstall)" "3) $(_t menu_verify)" "4) $(_t menu_uninstall)" "5) $(_t menu_quit)")
+        elif _tui_is_installed; then
+            opt_ids=("install" "update" "verify" "uninstall" "quit")
+            opt_labels=("1) $(_t menu_reinstall)" "2) $(_t menu_update)" "3) $(_t menu_verify)" "4) $(_t menu_uninstall)" "5) $(_t menu_quit)")
         else
             opt_ids=("install" "quit")
             opt_labels=("1) $(_t menu_install)" "2) $(_t menu_quit)")
@@ -1481,6 +1647,7 @@ _tui_screen_home() {
             CHAR:2) [[ "$opt_cnt" -ge 2 ]] && { sel=1; key="ENTER"; } ;;
             CHAR:3) [[ "$opt_cnt" -ge 3 ]] && { sel=2; key="ENTER"; } ;;
             CHAR:4) [[ "$opt_cnt" -ge 4 ]] && { sel=3; key="ENTER"; } ;;
+            CHAR:5) [[ "$opt_cnt" -ge 5 ]] && { sel=4; key="ENTER"; } ;;
             MOUSE_LEFT)
                 if _tui_topbar_lang_hit "$bw" "$left" 2; then
                     _tui_toggle_lang
@@ -1494,6 +1661,15 @@ _tui_screen_home() {
 
         if [[ "$key" == "ENTER" || "$key" == "SPACE" ]]; then
             case "${opt_ids[$sel]}" in
+                update)
+                    if ! _detect_distro_info; then
+                        _tui_modal_non_arch
+                        continue
+                    fi
+                    if _tui_screen_update; then
+                        return $?
+                    fi
+                    ;;
                 install)
                     if ! _detect_distro_info; then
                         _tui_modal_non_arch

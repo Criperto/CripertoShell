@@ -42,6 +42,7 @@ PREV_GSETTINGS_FILE="$CRIPERTO_STATE_DIR/prev-gsettings.env"
 AUTO_YES="${AUTO_YES:-0}"
 CHECK_ONLY="${CHECK_ONLY:-0}"
 UPDATE_MODE="${UPDATE_MODE:-0}"
+REINSTALL="${REINSTALL:-0}"
 CHECK_UPDATES="${CHECK_UPDATES:-0}"
 LIST_BRANCHES="${LIST_BRANCHES:-0}"
 REPAIR_MODE="${REPAIR_MODE:-0}"
@@ -52,6 +53,10 @@ ROLLBACK_UPDATE="${ROLLBACK_UPDATE:-0}"
 SKIP_OS_SELF_UPDATE="${SKIP_OS_SELF_UPDATE:-0}"
 UPDATE_DOTS="${UPDATE_DOTS:-ask}"
 CONFLICT_POLICY="${CONFLICT_POLICY:-ask}"
+_UPDATE_DOTS_EXPLICIT="${_UPDATE_DOTS_EXPLICIT:-0}"
+_CONFLICT_POLICY_EXPLICIT="${_CONFLICT_POLICY_EXPLICIT:-0}"
+_SKIP_PKGS_EXPLICIT="${_SKIP_PKGS_EXPLICIT:-0}"
+_NO_SYSWIDE_EXPLICIT="${_NO_SYSWIDE_EXPLICIT:-0}"
 UNINSTALL="${UNINSTALL:-0}"
 _ORIG_ARGS=("$@")
 REMOVE_GTK4_LIVE_CSS="${REMOVE_GTK4_LIVE_CSS:-0}"
@@ -123,6 +128,7 @@ Opciones:
       --no-caffeine   No inhibe la suspensión/apagado de pantalla durante la instalación
       --check-only    Solo verifica entorno, repos y enlaces (sin modificar archivos)
       --update        Actualiza CripertoShell, defaults/scripts de Hyprland y dotfiles opcionales
+      --reinstall     Fuerza reinstalación completa aunque CripertoShell ya esté instalado
       --repair        Fuerza reparación completa de archivos base, enlaces y meta-paquete de dependencias
       --check-updates Comprueba si hay actualizaciones remotas (usar --json para salida JSON)
       --list-branches Lista ramas remotas disponibles en GitHub (usar --json para salida JSON)
@@ -177,6 +183,7 @@ Options:
       --no-caffeine   Do not inhibit system sleep/idle during installation
       --check-only    Verify environment, repos and symlinks only (no file changes)
       --update        Update CripertoShell, Hyprland defaults/scripts and optional dotfiles
+      --reinstall     Force full clean reinstall even when CripertoShell is already installed
       --repair        Force full repair of core files, symlinks and dependency meta-package
       --check-updates Check for available upstream updates (--json for machine output)
       --list-branches List available remote branches on GitHub (--json for machine output)
@@ -233,6 +240,7 @@ _parse_args() {
             --no-caffeine)      NO_CAFFEINE=1; shift ;;
             --check-only)       CHECK_ONLY=1; shift ;;
             --update)           UPDATE_MODE=1; shift ;;
+            --reinstall)        REINSTALL=1; shift ;;
             --repair)           UPDATE_MODE=1; REPAIR_MODE=1; shift ;;
             --check-updates|--check) CHECK_UPDATES=1; shift ;;
             --list-branches)    LIST_BRANCHES=1; shift ;;
@@ -241,13 +249,13 @@ _parse_args() {
             --pause-on-exit)    PAUSE_ON_EXIT=1; shift ;;
             --rollback)         ROLLBACK_UPDATE=1; shift ;;
             --skip-os-self-update) SKIP_OS_SELF_UPDATE=1; shift ;;
-            --update-dots=*)    UPDATE_DOTS="${1#*=}"; shift ;;
-            --update-dots)      [[ $# -ge 2 ]] || { echo "Missing value for $1" >&2; exit 1; }; UPDATE_DOTS="$2"; shift 2 ;;
-            --conflict-policy=*) CONFLICT_POLICY="${1#*=}"; shift ;;
-            --conflict-policy)  [[ $# -ge 2 ]] || { echo "Missing value for $1" >&2; exit 1; }; CONFLICT_POLICY="$2"; shift 2 ;;
+            --update-dots=*)    UPDATE_DOTS="${1#*=}"; _UPDATE_DOTS_EXPLICIT=1; shift ;;
+            --update-dots)      [[ $# -ge 2 ]] || { echo "Missing value for $1" >&2; exit 1; }; UPDATE_DOTS="$2"; _UPDATE_DOTS_EXPLICIT=1; shift 2 ;;
+            --conflict-policy=*) CONFLICT_POLICY="${1#*=}"; _CONFLICT_POLICY_EXPLICIT=1; shift ;;
+            --conflict-policy)  [[ $# -ge 2 ]] || { echo "Missing value for $1" >&2; exit 1; }; CONFLICT_POLICY="$2"; _CONFLICT_POLICY_EXPLICIT=1; shift 2 ;;
             --uninstall)        UNINSTALL=1; shift ;;
             --remove-gtk4-live-css) REMOVE_GTK4_LIVE_CSS=1; shift ;;
-            --skip-pkgs)        SKIP_PKGS=1; shift ;;
+            --skip-pkgs)        SKIP_PKGS=1; _SKIP_PKGS_EXPLICIT=1; shift ;;
             --qs-bin)           QS_PKG_MODE="bin"; shift ;;
             --qs-git)           QS_PKG_MODE="git"; shift ;;
             --notes-bin)        NOTES_PKG_MODE="bin"; shift ;;
@@ -291,7 +299,7 @@ _parse_args() {
             --skip-services)    SKIP_SERVICES=1; shift ;;
             --skip-rembg)       SKIP_REMBG=1; shift ;;
             --skip-notes)       SKIP_NOTES=1; shift ;;
-            --no-system-wide)   NO_SYSTEM_WIDE=1; shift ;;
+            --no-system-wide)   NO_SYSTEM_WIDE=1; _NO_SYSWIDE_EXPLICIT=1; shift ;;
             --with-gtk4-live-css) WITH_GTK4_LIVE_CSS=1; shift ;;
             --default-wallpaper) DEFAULT_WALLPAPER_ONLY=1; shift ;;
             --no-wallpaper)     NO_WALLPAPER=1; shift ;;
@@ -405,6 +413,38 @@ main() {
         phase_verify
         exit $?
     fi
+
+    # Si CripertoShell ya está instalado y no se pidió --reinstall, dirigir a actualización segura
+    if [[ "$REINSTALL" -eq 0 ]] && _upd_is_criperto_installed; then
+        local do_cli_update=0
+        if [[ "$AUTO_YES" -eq 1 || ! -t 0 ]]; then
+            do_cli_update=1
+            log_info "$(_m "CripertoShell ya está instalado; ejecutando actualización (pasá --reinstall para reinstalar desde cero)." "CripertoShell is already installed; running update mode (pass --reinstall for a clean reinstall).")"
+        else
+            printf "\n  ${C_BLU}%s${C_RST}\n" "$(_m "CripertoShell ya está instalado en este equipo." "CripertoShell is already installed on this system.")"
+            printf "    u) %s\n" "$(_m "Actualizar conservando tus ajustes (.conf y local/*.local.lua) [recomendado]" "Update preserving your settings (.conf & local/*.local.lua) [recommended]")"
+            printf "    r) %s\n" "$(_m "Reinstalar completo desde cero" "Full clean reinstall from scratch")"
+            local inst_ans=""
+            read -r -p "  $(_m "Elegí [U/r] (default: U):" "Choice [U/r] (default: U):") " inst_ans || inst_ans="u"
+            case "${inst_ans,,}" in
+                r|reinstall) do_cli_update=0 ;;
+                *)           do_cli_update=1 ;;
+            esac
+        fi
+
+        if [[ "$do_cli_update" -eq 1 ]]; then
+            UPDATE_MODE=1
+            _upd_load_updates_conf_defaults
+            if [[ "$TEST_MODE" -eq 1 ]]; then
+                _tui_sim_update_pipeline
+                exit $?
+            fi
+            local upd_rc=0
+            phase_update || upd_rc=$?
+            exit "$upd_rc"
+        fi
+    fi
+
     if [[ "$TEST_MODE" -eq 1 ]]; then
         _tui_sim_install_pipeline
         exit $?

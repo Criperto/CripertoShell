@@ -6,6 +6,84 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     exit 1
 fi
 
+_upd_is_criperto_installed() {
+    [[ -f "$XDG_CONFIG_HOME/quickshell/CripertoShell/shell.qml" ]] || return 1
+    if [[ -d "$XDG_CONFIG_HOME/hypr" \
+        || -f "$CRIPERTO_STATE_DIR/manifest.tsv" \
+        || -f "$CRIPERTO_STATE_DIR/repos-state.env" \
+        || -x "$SYS_LOCAL_BIN/criperto-user-init" ]]; then
+        return 0
+    fi
+    return 1
+}
+
+_upd_read_updates_conf_var() {
+    local key="$1"
+    local default_val="${2:-}"
+    local conf="$XDG_CONFIG_HOME/cripertoshell/updates.conf"
+    if [[ -r "$conf" ]]; then
+        local v=""
+        v="$(awk -F'=' -v k="$key" '
+            /^[[:space:]]*#/ { next }
+            {
+                lhs = $1
+                gsub(/^[[:space:]]+|[[:space:]]+$/, "", lhs)
+                if (lhs == k) {
+                    val = substr($0, index($0, "=") + 1)
+                    gsub(/^[[:space:]]+|[[:space:]]+$/, "", val)
+                    print val
+                    exit
+                }
+            }
+        ' "$conf" 2>/dev/null | tr -d '\r' || true)"
+        if [[ -n "$v" ]]; then
+            printf '%s\n' "$v"
+            return 0
+        fi
+    fi
+    printf '%s\n' "$default_val"
+}
+
+_upd_load_updates_conf_defaults() {
+    local inc_dots inst_pkgs sys_wide custom_br ch_br os_br qs_br hy_br
+    inc_dots="$(_upd_read_updates_conf_var "includeOptionalDots" "false")"
+    inst_pkgs="$(_upd_read_updates_conf_var "installMissingPackages" "true")"
+    sys_wide="$(_upd_read_updates_conf_var "syncSystemWide" "true")"
+    custom_br="$(_upd_read_updates_conf_var "customBranchesMode" "false")"
+    ch_br="$(_upd_read_updates_conf_var "channelBranch" "")"
+    os_br="$(_upd_read_updates_conf_var "osBranchOverride" "")"
+    qs_br="$(_upd_read_updates_conf_var "qsBranchOverride" "")"
+    hy_br="$(_upd_read_updates_conf_var "hyprBranchOverride" "")"
+
+    if [[ "${_UPDATE_DOTS_EXPLICIT:-0}" -eq 0 && "$UPDATE_DOTS" == "ask" ]]; then
+        if [[ "${inc_dots,,}" == "true" ]]; then
+            UPDATE_DOTS="all"
+        else
+            UPDATE_DOTS="none"
+        fi
+    fi
+    if [[ "${_CONFLICT_POLICY_EXPLICIT:-0}" -eq 0 && "$CONFLICT_POLICY" == "ask" ]]; then
+        if [[ "$AUTO_YES" -eq 1 || ! -t 0 ]]; then
+            CONFLICT_POLICY="new"
+        fi
+    fi
+    if [[ "${_SKIP_PKGS_EXPLICIT:-0}" -eq 0 && "${inst_pkgs,,}" == "false" ]]; then
+        SKIP_PKGS=1
+    fi
+    if [[ "${_NO_SYSWIDE_EXPLICIT:-0}" -eq 0 && "${sys_wide,,}" == "false" ]]; then
+        NO_SYSTEM_WIDE=1
+    fi
+    if [[ -z "${CHANNEL_BRANCH:-}" && "${_REPO_BRANCH_EXPLICIT:-0}" -eq 0 && -z "${OS_BRANCH:-}" && -z "${QUICKSHELL_BRANCH:-}" && -z "${HYPRLAND_BRANCH:-}" ]]; then
+        if [[ "${custom_br,,}" == "true" ]]; then
+            [[ -n "$os_br" ]] && OS_BRANCH="$os_br"
+            [[ -n "$qs_br" ]] && QUICKSHELL_BRANCH="$qs_br"
+            [[ -n "$hy_br" ]] && HYPRLAND_BRANCH="$hy_br"
+        elif [[ -n "$ch_br" ]]; then
+            CHANNEL_BRANCH="$ch_br"
+        fi
+    fi
+}
+
 _upd_read_state_var() {
     local key="$1"
     local default_val="${2:-}"
@@ -1217,8 +1295,27 @@ phase_update() {
     _upd_preflight_tools || true
 
     # Paso 0: auto-actualizar CripertoOS (soporta cambio de rama limpio sin romper checkout dev)
-    if [[ "$SKIP_OS_SELF_UPDATE" -eq 0 ]]; then
+    if [[ "$SKIP_OS_SELF_UPDATE" -eq 0 && "$SKIP_CLONE" -eq 0 ]]; then
         local os_cache="$XDG_CACHE_HOME/criperto-repos/CripertoShell"
+        local -a reexec_args=()
+        reexec_args=(
+            --update
+            --skip-os-self-update
+            "--update-dots=$UPDATE_DOTS"
+            "--conflict-policy=$CONFLICT_POLICY"
+        )
+        [[ "$AUTO_YES" -eq 1 ]] && reexec_args+=(-y)
+        [[ "$REPAIR_MODE" -eq 1 ]] && reexec_args+=(--repair)
+        [[ "$SKIP_PKGS" -eq 1 ]] && reexec_args+=(--skip-pkgs)
+        [[ "$NO_SYSTEM_WIDE" -eq 1 ]] && reexec_args+=(--no-system-wide)
+        [[ "$PAUSE_ON_EXIT" -eq 1 || "${TUI_ACTIVE:-0}" -eq 1 ]] && reexec_args+=(--pause-on-exit)
+        [[ -n "${CHANNEL_BRANCH:-}" ]] && reexec_args+=("--channel=$CHANNEL_BRANCH")
+        [[ -n "${OS_BRANCH:-}" ]] && reexec_args+=("--os-branch=$OS_BRANCH")
+        [[ -n "${QUICKSHELL_BRANCH:-}" ]] && reexec_args+=("--qs-branch=$QUICKSHELL_BRANCH")
+        [[ -n "${HYPRLAND_BRANCH:-}" ]] && reexec_args+=("--hypr-branch=$HYPRLAND_BRANCH")
+        [[ "${_REPO_BRANCH_EXPLICIT:-0}" -eq 1 ]] && reexec_args+=("--branch=$REPO_BRANCH")
+        [[ -n "${TUI_LANG:-}" ]] && reexec_args+=("--lang=$TUI_LANG")
+
         if [[ -d "$SCRIPT_DIR/.git" && "$UPD_OS_BRANCH" == "$UPD_OS_ACTIVE_BRANCH" ]]; then
             if [[ -z "$(git -C "$SCRIPT_DIR" status --porcelain 2>/dev/null || true)" ]]; then
                 local before_os_sha after_os_sha
@@ -1227,17 +1324,23 @@ phase_update() {
                     after_os_sha="$(git -C "$SCRIPT_DIR" rev-parse HEAD 2>/dev/null || true)"
                     if [[ -n "$before_os_sha" && "$before_os_sha" != "$after_os_sha" ]]; then
                         log_ok "$(_m "CripertoOS actualizado ($before_os_sha -> $after_os_sha); relanzando..." "CripertoOS updated ($before_os_sha -> $after_os_sha); restarting...")"
-                        exec bash "$SCRIPT_DIR/setup.sh" "${_ORIG_ARGS[@]}" --skip-os-self-update
+                        if [[ "${TUI_ACTIVE:-0}" -eq 1 ]] && declare -F _tui_finish_exec_surface >/dev/null 2>&1; then
+                            _tui_finish_exec_surface
+                            _tui_cleanup || true
+                        fi
+                        exec bash "$SCRIPT_DIR/setup.sh" "${reexec_args[@]}"
                     fi
                 fi
             else
                 log_warn "$(_m "CripertoOS en $SCRIPT_DIR tiene cambios sin commitear; se usa el estado local." "CripertoOS at $SCRIPT_DIR has uncommitted changes; keeping current checkout.")"
             fi
         else
-            local cur_os_sha os_rem_sha need_os_fetch=0
-            cur_os_sha="$(_upd_read_state_var "OS_COMMIT" "$(_read_repo_commit "$SCRIPT_DIR" "BUNDLE_OS_COMMIT")")"
+            local cur_os_sha bundle_os_sha os_rem_sha need_os_fetch=0
+            bundle_os_sha="$(_read_repo_commit "$SCRIPT_DIR" "BUNDLE_OS_COMMIT")"
+            cur_os_sha="$(_upd_read_state_var "OS_COMMIT" "$bundle_os_sha")"
             os_rem_sha="$(timeout 6 env GIT_TERMINAL_PROMPT=0 git ls-remote "$UPD_OS_REPO" "refs/heads/$UPD_OS_BRANCH" 2>/dev/null | awk '{print $1; exit}' || true)"
-            if [[ -n "$os_rem_sha" && ( "$os_rem_sha" != "$cur_os_sha" || "$UPD_OS_BRANCH" != "$UPD_OS_ACTIVE_BRANCH" ) ]]; then
+            # Si ya ejecutamos exactamente el commit remoto desde OS.zip, no re-descargar
+            if [[ -n "$os_rem_sha" && "$os_rem_sha" != "$bundle_os_sha" && ( "$os_rem_sha" != "$cur_os_sha" || "$UPD_OS_BRANCH" != "$UPD_OS_ACTIVE_BRANCH" ) ]]; then
                 need_os_fetch=1
             fi
             if [[ "$need_os_fetch" -eq 1 ]]; then
@@ -1252,7 +1355,11 @@ phase_update() {
                         rm -rf "$os_old" 2>/dev/null || true
                         printf '%s\n' "$os_cache" > "$CRIPERTO_STATE_DIR/installer-dir"
                         log_ok "$(_m "CripertoOS actualizado a rama $UPD_OS_BRANCH; relanzando..." "CripertoOS updated to branch $UPD_OS_BRANCH; restarting...")"
-                        exec bash "$os_cache/setup.sh" "${_ORIG_ARGS[@]}" --skip-os-self-update
+                        if [[ "${TUI_ACTIVE:-0}" -eq 1 ]] && declare -F _tui_finish_exec_surface >/dev/null 2>&1; then
+                            _tui_finish_exec_surface
+                            _tui_cleanup || true
+                        fi
+                        exec bash "$os_cache/setup.sh" "${reexec_args[@]}"
                     else
                         [[ -e "$os_old" ]] && mv "$os_old" "$os_cache" 2>/dev/null || true
                         rm -rf "$os_stage" 2>/dev/null || true

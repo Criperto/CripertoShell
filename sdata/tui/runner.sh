@@ -226,6 +226,35 @@ _tui_sim_install_pipeline() {
     return 0
 }
 
+_tui_sim_update_pipeline() {
+    FAIL_COUNT=0
+    WARN_COUNT=0
+    log_step "$(_m "[DRY-RUN] Estado y respaldo previo (update-backups/)" "[DRY-RUN] Pre-update state & backup (update-backups/)")"
+    log_ok "$(_m "Simulado: respaldo de CripertoShell, Hyprland defaults y repos-state.env" "Simulated: backup of CripertoShell, Hyprland defaults & repos-state.env")"
+    _tui_sim_pause
+
+    log_step "$(_m "[DRY-RUN] Paso 1/4: Actualizando CripertoShell (conserva *.conf)" "[DRY-RUN] Step 1/4: Updating CripertoShell (keeps *.conf)")"
+    log_ok "$(_m "Simulado: CripertoShell actualizado sin pisar ~/.config/cripertoshell/*.conf" "Simulated: CripertoShell updated without overwriting ~/.config/cripertoshell/*.conf")"
+    _tui_sim_pause
+
+    log_step "$(_m "[DRY-RUN] Paso 2/4: Actualizando Hyprland (conserva local/*.local.lua)" "[DRY-RUN] Step 2/4: Updating Hyprland (keeps local/*.local.lua)")"
+    log_ok "$(_m "Simulado: defaults/, conf/ y scripts/ actualizados; local/*.local.lua intactos" "Simulated: defaults/, conf/ & scripts/ updated; local/*.local.lua untouched")"
+    _tui_sim_pause
+
+    log_step "$(_m "[DRY-RUN] Paso 3/4: Dotfiles opcionales (${UPDATE_DOTS:-none}) y paquetes" "[DRY-RUN] Step 3/4: Optional dotfiles (${UPDATE_DOTS:-none}) & packages")"
+    if [[ "$SKIP_PKGS" -eq 1 ]]; then
+        log_info "$(_m "Simulado: instalación de paquetes omitida" "Simulated: package check skipped")"
+    else
+        log_ok "$(_m "Simulado: paquetes faltantes revisados + quickshell-deps sincronizado" "Simulated: missing packages checked + quickshell-deps synced")"
+    fi
+    _tui_sim_pause
+
+    log_step "$(_m "[DRY-RUN] Paso 4/4: Temas GTK/Qt, enlaces y recarga en vivo" "[DRY-RUN] Step 4/4: GTK/Qt themes, symlinks & live reload")"
+    log_ok "$(_m "Simulado: post-update, /etc/skel (si aplica), hyprctl reload y qs-reload" "Simulated: post-update, /etc/skel (if enabled), hyprctl reload & qs-reload")"
+    _tui_sim_pause
+    return 0
+}
+
 _tui_sim_uninstall_pipeline() {
     FAIL_COUNT=0
     WARN_COUNT=0
