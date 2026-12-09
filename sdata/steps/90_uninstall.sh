@@ -310,6 +310,11 @@ _uninstall_system_layer() {
     if [[ -f "$SYSTEM_CHANGES_FILE" ]] && grep -q '^ADDED_CRIPERTO_REPO=1' "$SYSTEM_CHANGES_FILE"; then
         _remove_pacman_criperto_repo "$conf"
     fi
+    if pacman -Qq quickshell-deps >/dev/null 2>&1; then
+        if _sudo pacman -R --noconfirm quickshell-deps >/dev/null 2>&1; then
+            log_ok "$(_m "Meta-paquete quickshell-deps removido (tus paquetes instalados se conservaron)" "quickshell-deps meta-package removed (your installed packages were preserved)")"
+        fi
+    fi
 
     # 2) Restaurar archivos de sistema heredados si existieran en manifest.tsv
     if [[ -f "$MANIFEST_FILE" ]]; then

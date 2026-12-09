@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CripertoOS step 10 — Motor de actualización modular (CripertoShell, Hyprland, dots, paquetes)
+# CripertoOS step 10 — Motor de actualización modular (CripertoShell, Hyprland, dots, paquetes, ramas)
 # Sourced by setup.sh
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     echo "Este módulo debe cargarse desde setup.sh." >&2
@@ -11,7 +11,7 @@ _upd_read_state_var() {
     local default_val="${2:-}"
     if [[ -r "$REPOS_STATE_FILE" ]]; then
         local v=""
-        v="$(awk -F'=' -v k="$key" '$1 == k { print substr($0, index($0, "=") + 1); exit }' "$REPOS_STATE_FILE" 2>/dev/null || true)"
+        v="$(awk -F'=' -v k="$key" '$1 == k { print substr($0, index($0, "=") + 1); exit }' "$REPOS_STATE_FILE" 2>/dev/null | tr -d '\r' || true)"
         if [[ -n "$v" ]]; then
             printf '%s\n' "$v"
             return 0
@@ -20,34 +20,57 @@ _upd_read_state_var() {
     printf '%s\n' "$default_val"
 }
 
+_upd_sanitize_branch() {
+    local candidate="${1:-}"
+    local fallback="${2:-main}"
+    if _is_valid_branch_name "$candidate"; then
+        printf '%s\n' "$candidate"
+    elif _is_valid_branch_name "$fallback"; then
+        printf '%s\n' "$fallback"
+    else
+        printf 'main\n'
+    fi
+}
+
 _upd_resolve_repo_vars() {
     UPD_OS_REPO="${OS_REPO}"
-    UPD_OS_BRANCH="$(_read_repo_branch "$SCRIPT_DIR" "BUNDLE_OS_BRANCH")"
-    [[ -n "$UPD_OS_BRANCH" ]] || UPD_OS_BRANCH="$(_upd_read_state_var "OS_BRANCH" "$REPO_BRANCH")"
-    [[ "${_REPO_BRANCH_EXPLICIT:-0}" -eq 1 ]] && UPD_OS_BRANCH="$REPO_BRANCH"
+    UPD_OS_ACTIVE_BRANCH="$(_read_repo_branch "$SCRIPT_DIR" "BUNDLE_OS_BRANCH")"
+    [[ -n "$UPD_OS_ACTIVE_BRANCH" ]] || UPD_OS_ACTIVE_BRANCH="$(_upd_read_state_var "OS_BRANCH" "$REPO_BRANCH")"
+    UPD_OS_ACTIVE_BRANCH="$(_upd_sanitize_branch "$UPD_OS_ACTIVE_BRANCH" "main")"
+
+    UPD_OS_BRANCH="$UPD_OS_ACTIVE_BRANCH"
+    if _os_branch_explicit; then
+        UPD_OS_BRANCH="$(_upd_sanitize_branch "$(_os_target_branch)" "$UPD_OS_ACTIVE_BRANCH")"
+    fi
 
     UPD_QS_REPO="$(_upd_read_state_var "QS_REPO" "$QUICKSHELL_REPO")"
     [[ "$QUICKSHELL_REPO" != "https://github.com/Criperto/Quickshell-config.git" ]] && UPD_QS_REPO="$QUICKSHELL_REPO"
-    UPD_QS_BRANCH="$(_upd_read_state_var "QS_BRANCH" "$REPO_BRANCH")"
+    UPD_QS_ACTIVE_BRANCH="$(_upd_read_state_var "QS_BRANCH" "$REPO_BRANCH")"
     if [[ -d "$XDG_CONFIG_HOME/quickshell/.git" ]]; then
         local live_qs_b=""
         live_qs_b="$(git -C "$XDG_CONFIG_HOME/quickshell" symbolic-ref --short HEAD 2>/dev/null || true)"
-        [[ -n "$live_qs_b" ]] && UPD_QS_BRANCH="$live_qs_b"
+        [[ -n "$live_qs_b" ]] && UPD_QS_ACTIVE_BRANCH="$live_qs_b"
     fi
+    UPD_QS_ACTIVE_BRANCH="$(_upd_sanitize_branch "$UPD_QS_ACTIVE_BRANCH" "main")"
+
+    UPD_QS_BRANCH="$UPD_QS_ACTIVE_BRANCH"
     if _quickshell_branch_explicit; then
-        UPD_QS_BRANCH="$(_quickshell_target_branch)"
+        UPD_QS_BRANCH="$(_upd_sanitize_branch "$(_quickshell_target_branch)" "$UPD_QS_ACTIVE_BRANCH")"
     fi
 
     UPD_HYPR_REPO="$(_upd_read_state_var "HYPR_REPO" "$HYPRLAND_REPO")"
     [[ "$HYPRLAND_REPO" != "https://github.com/Criperto/Hyprland-config.git" ]] && UPD_HYPR_REPO="$HYPRLAND_REPO"
-    UPD_HYPR_BRANCH="$(_upd_read_state_var "HYPR_BRANCH" "$REPO_BRANCH")"
+    UPD_HYPR_ACTIVE_BRANCH="$(_upd_read_state_var "HYPR_BRANCH" "$REPO_BRANCH")"
     if [[ -d "$XDG_CONFIG_HOME/hypr/.git" ]]; then
         local live_h_b=""
         live_h_b="$(git -C "$XDG_CONFIG_HOME/hypr" symbolic-ref --short HEAD 2>/dev/null || true)"
-        [[ -n "$live_h_b" ]] && UPD_HYPR_BRANCH="$live_h_b"
+        [[ -n "$live_h_b" ]] && UPD_HYPR_ACTIVE_BRANCH="$live_h_b"
     fi
+    UPD_HYPR_ACTIVE_BRANCH="$(_upd_sanitize_branch "$UPD_HYPR_ACTIVE_BRANCH" "main")"
+
+    UPD_HYPR_BRANCH="$UPD_HYPR_ACTIVE_BRANCH"
     if _hyprland_branch_explicit; then
-        UPD_HYPR_BRANCH="$(_hyprland_target_branch)"
+        UPD_HYPR_BRANCH="$(_upd_sanitize_branch "$(_hyprland_target_branch)" "$UPD_HYPR_ACTIVE_BRANCH")"
     fi
 }
 
@@ -87,13 +110,14 @@ _upd_json_array() {
     printf '%s' "$out"
 }
 
-# _upd_probe_repo <url> <branch> <live_dir> <cache_dir> <state_commit> -> global _PROBE_*
+# _upd_probe_repo <url> <target_branch> <active_branch> <live_dir> <cache_dir> <state_commit> -> global _PROBE_*
 _upd_probe_repo() {
     local url="$1"
     local branch="$2"
-    local live_dir="$3"
-    local cache_dir="$4"
-    local state_commit="$5"
+    local active_branch="$3"
+    local live_dir="$4"
+    local cache_dir="$5"
+    local state_commit="$6"
 
     _PROBE_LOCAL=""
     _PROBE_REMOTE=""
@@ -120,25 +144,39 @@ _upd_probe_repo() {
 
     if ! command -v git >/dev/null 2>&1; then
         _PROBE_OFFLINE=1
-        _PROBE_STATUS="offline"
+        _PROBE_STATUS="missing_git"
         return 0
     fi
 
+    if ! _is_valid_branch_name "$branch"; then
+        _PROBE_STATUS="branch_not_found"
+        return 0
+    fi
+
+    local switching_branch=0
+    [[ -n "$active_branch" && "$active_branch" != "$branch" ]] && switching_branch=1
+
     if [[ -n "$probe_dir" ]]; then
-        if timeout 8 env GIT_TERMINAL_PROMPT=0 git -C "$probe_dir" fetch --quiet "$url" "$branch" 2>/dev/null; then
+        if timeout 8 env GIT_TERMINAL_PROMPT=0 git -C "$probe_dir" fetch --quiet "$url" "refs/heads/$branch" 2>/dev/null; then
             _PROBE_REMOTE="$(git -C "$probe_dir" rev-parse FETCH_HEAD 2>/dev/null || true)"
             if [[ -n "$_PROBE_LOCAL" && -n "$_PROBE_REMOTE" ]]; then
                 if [[ "$_PROBE_LOCAL" == "$_PROBE_REMOTE" ]]; then
-                    _PROBE_BEHIND=0
-                    _PROBE_STATUS="up_to_date"
+                    if [[ "$switching_branch" -eq 1 ]]; then
+                        _PROBE_BEHIND=1
+                        _PROBE_STATUS="branch_switch"
+                    else
+                        _PROBE_BEHIND=0
+                        _PROBE_STATUS="up_to_date"
+                    fi
                 else
                     local cnt=""
                     cnt="$(git -C "$probe_dir" rev-list --count "${_PROBE_LOCAL}..FETCH_HEAD" 2>/dev/null || true)"
                     if [[ "$cnt" =~ ^[0-9]+$ && "$cnt" -gt 0 ]]; then
                         _PROBE_BEHIND="$cnt"
-                    elif [[ "$_PROBE_IS_GIT" -eq 0 ]]; then
-                        # En instalación limpia cuyo commit base no figura en caché shallow: marcar actualización disponible
+                        _PROBE_STATUS=$([[ "$switching_branch" -eq 1 ]] && echo "branch_switch" || echo "updates_available")
+                    elif [[ "$switching_branch" -eq 1 || "$_PROBE_IS_GIT" -eq 0 ]]; then
                         _PROBE_BEHIND=1
+                        _PROBE_STATUS=$([[ "$switching_branch" -eq 1 ]] && echo "branch_switch" || echo "updates_available")
                     else
                         local rev_cnt=""
                         rev_cnt="$(git -C "$probe_dir" rev-list --count "${_PROBE_REMOTE}..HEAD" 2>/dev/null || true)"
@@ -147,40 +185,103 @@ _upd_probe_repo() {
                             _PROBE_STATUS="up_to_date"
                         else
                             _PROBE_BEHIND=1
+                            _PROBE_STATUS="updates_available"
                         fi
                     fi
-                    [[ "$_PROBE_BEHIND" -gt 0 ]] && _PROBE_STATUS="updates_available"
                 fi
             elif [[ -n "$_PROBE_REMOTE" ]]; then
                 _PROBE_BEHIND=1
-                _PROBE_STATUS="updates_available"
+                _PROBE_STATUS=$([[ "$switching_branch" -eq 1 ]] && echo "branch_switch" || echo "updates_available")
             fi
-        else
-            if timeout 5 env GIT_TERMINAL_PROMPT=0 git ls-remote --heads "$url" >/dev/null 2>&1; then
-                _PROBE_OFFLINE=0
-                _PROBE_STATUS="up_to_date"
-            else
-                _PROBE_OFFLINE=1
-                _PROBE_STATUS="offline"
-            fi
+            return 0
         fi
-        return 0
+        # Si git fetch falló (caché corrupto, rama eliminada o sin internet), caer a ls-remote limpio
     fi
 
     local ls_out=""
-    if ls_out="$(timeout 8 env GIT_TERMINAL_PROMPT=0 git ls-remote "$url" "refs/heads/$branch" 2>/dev/null || true)" && [[ -n "$ls_out" ]]; then
-        _PROBE_REMOTE="$(awk '{print $1; exit}' <<<"$ls_out")"
-        if [[ -n "$_PROBE_LOCAL" && "$_PROBE_LOCAL" == "$_PROBE_REMOTE" ]]; then
+    if ls_out="$(timeout 8 env GIT_TERMINAL_PROMPT=0 git ls-remote "$url" "refs/heads/$branch" 2>/dev/null)"; then
+        if [[ -n "$ls_out" ]]; then
+            _PROBE_REMOTE="$(awk '{print $1; exit}' <<<"$ls_out")"
+            if [[ -n "$_PROBE_LOCAL" && "$_PROBE_LOCAL" == "$_PROBE_REMOTE" && "$switching_branch" -eq 0 ]]; then
+                _PROBE_BEHIND=0
+                _PROBE_STATUS="up_to_date"
+            elif [[ -n "$_PROBE_REMOTE" ]]; then
+                _PROBE_BEHIND=1
+                _PROBE_STATUS=$([[ "$switching_branch" -eq 1 ]] && echo "branch_switch" || echo "updates_available")
+            fi
+        else
+            # ls-remote salió 0 pero la rama no existe en el remoto
+            _PROBE_OFFLINE=0
             _PROBE_BEHIND=0
-            _PROBE_STATUS="up_to_date"
-        elif [[ -n "$_PROBE_REMOTE" ]]; then
-            _PROBE_BEHIND=1
-            _PROBE_STATUS="updates_available"
+            _PROBE_STATUS="branch_not_found"
         fi
     else
         _PROBE_OFFLINE=1
         _PROBE_STATUS="offline"
     fi
+}
+
+_upd_check_local_integrity() {
+    UPD_BROKEN_FILES=()
+    UPD_LUA_ERRORS=()
+    UPD_MISSING_BINS=()
+    UPD_REPAIR_PKGS=()
+    UPD_DEPS_META_STATUS="$(_quickshell_deps_meta_status 2>/dev/null || echo "unavailable")"
+
+    local qs_dir="$XDG_CONFIG_HOME/quickshell/CripertoShell"
+    local hypr_dir="$XDG_CONFIG_HOME/hypr"
+    local f
+
+    for f in \
+        "$qs_dir/shell.qml" \
+        "$qs_dir/qmldir" \
+        "$qs_dir/Singletons/Theme.qml" \
+        "$qs_dir/Singletons/UpdateState.qml" \
+        "$hypr_dir/hyprland.lua" \
+        "$hypr_dir/defaults/env.lua" \
+        "$hypr_dir/defaults/input.lua"
+    do
+        if [[ ! -s "$f" ]]; then
+            UPD_BROKEN_FILES+=("${f#"$XDG_CONFIG_HOME/"}")
+        fi
+    done
+
+    if command -v luac >/dev/null 2>&1; then
+        if [[ -f "$hypr_dir/hyprland.lua" ]] && ! luac -p "$hypr_dir/hyprland.lua" >/dev/null 2>&1; then
+            UPD_LUA_ERRORS+=("hypr/hyprland.lua")
+        fi
+        if [[ -d "$hypr_dir/local" ]]; then
+            local lf
+            while IFS= read -r -d '' lf; do
+                if ! luac -p "$lf" >/dev/null 2>&1; then
+                    UPD_LUA_ERRORS+=("hypr/local/$(basename "$lf")")
+                fi
+            done < <(find "$hypr_dir/local" -maxdepth 1 -type f -name '*.local.lua' -print0 2>/dev/null | LC_ALL=C sort -z)
+        fi
+    fi
+
+    # Detectar binarios críticos faltantes en disco aunque pacman DB los crea instalados
+    local pair cmd pkg
+    for pair in \
+        "qs:quickshell" \
+        "hyprctl:hyprland" \
+        "matugen:matugen" \
+        "git:git" \
+        "curl:curl" \
+        "jq:jq" \
+        "grim:grim" \
+        "wl-copy:wl-clipboard"
+    do
+        cmd="${pair%%:*}"
+        pkg="${pair#*:}"
+        if ! command -v "$cmd" >/dev/null 2>&1; then
+            UPD_MISSING_BINS+=("$cmd")
+            if command -v pacman >/dev/null 2>&1 && pacman -Qq "$pkg" >/dev/null 2>&1; then
+                # Pacman cree que está instalado pero el binario desapareció: marcar para reinstalación forzada
+                UPD_REPAIR_PKGS+=("$pkg")
+            fi
+        fi
+    done
 }
 
 _upd_dots_base_hash() {
@@ -214,7 +315,7 @@ _upd_tier_matches() {
 _upd_scan_dots() {
     DOTS_SCAN_OUTDATED=()
     DOTS_SCAN_CONFLICTS=()
-    DOTS_SCAN_STATES=() # rel\taction(new|safe|conflict)\ttier\tupstream_tmp
+    DOTS_SCAN_STATES=() # rel\taction(new|safe|conflict)\ttier
 
     [[ -d "$HOME_SRC" ]] || return 0
     local src rel dst tier tmp_up up_sha loc_sha base_sha
@@ -270,6 +371,20 @@ _upd_scan_new_packages() {
     UPD_NEW_PACMAN=("${_repo[@]}")
     UPD_NEW_AUR=("${_aur[@]}")
 
+    # Sumar paquetes cuyos binarios críticos fueron borrados manualmente del disco
+    local rp exists
+    for rp in "${UPD_REPAIR_PKGS[@]:-}"; do
+        [[ -n "$rp" ]] || continue
+        exists=0
+        local p
+        for p in "${UPD_NEW_PACMAN[@]:-}"; do
+            [[ "${p#*/}" == "$rp" ]] && { exists=1; break; }
+        done
+        if [[ "$exists" -eq 0 ]]; then
+            UPD_NEW_PACMAN+=("$rp")
+        fi
+    done
+
     # Solo reportar criperto-notes si aún NO está instalado (usuario actualiza existentes vía pacman -Syu)
     if [[ "${SKIP_NOTES:-0}" -eq 0 ]] && ! pacman -Qq criperto-notes >/dev/null 2>&1 && ! command -v criperto-notes >/dev/null 2>&1; then
         UPD_NOTES_MISSING=1
@@ -280,6 +395,93 @@ _upd_scan_new_packages() {
     elif pacman -Qq criperto-notes >/dev/null 2>&1; then
         UPD_NOTES_CUR_VER="$(pacman -Q criperto-notes 2>/dev/null | awk '{print $2}' | cut -d- -f1 || true)"
     fi
+}
+
+_upd_fetch_remote_heads_to_file() {
+    local url="$1"
+    local out_file="$2"
+    local rc_file="$3"
+    local out=""
+    if out="$(timeout 7 env GIT_TERMINAL_PROMPT=0 git ls-remote --heads "$url" 2>/dev/null)"; then
+        printf '%s\n' "$out" | awk '{sub("^refs/heads/", "", $2); if ($2 != "") print $2}' | LC_ALL=C sort -u > "$out_file"
+        echo 0 > "$rc_file"
+    else
+        : > "$out_file"
+        echo 1 > "$rc_file"
+    fi
+}
+
+_upd_prioritize_main_branch() {
+    local -n _arr_ref="$1"
+    local file="$2"
+    _arr_ref=()
+    local has_main=0 line
+    local -a rest=()
+    while IFS= read -r line; do
+        [[ -n "$line" ]] || continue
+        if [[ "$line" == "main" ]]; then
+            has_main=1
+        else
+            rest+=("$line")
+        fi
+    done < "$file"
+    [[ "$has_main" -eq 1 ]] && _arr_ref+=("main")
+    local b
+    for b in "${rest[@]:-}"; do
+        [[ -n "$b" ]] && _arr_ref+=("$b")
+    done
+}
+
+phase_list_branches() {
+    _upd_resolve_repo_vars
+    if ! command -v git >/dev/null 2>&1; then
+        if [[ "$CHECK_JSON" -eq 1 ]]; then
+            printf '{"offline":true,"error":"git not installed","os":["main"],"quickshell":["main"],"hyprland":["main"],"common":["main"]}\n'
+        else
+            log_warn "$(_m "git no está instalado; no se pueden listar ramas remotas" "git is not installed; cannot list remote branches")"
+        fi
+        return 0
+    fi
+
+    local tmp_dir
+    tmp_dir="$(mktemp -d)"
+    _upd_fetch_remote_heads_to_file "$UPD_OS_REPO" "$tmp_dir/os.txt" "$tmp_dir/os.rc" &
+    local p1=$!
+    _upd_fetch_remote_heads_to_file "$UPD_QS_REPO" "$tmp_dir/qs.txt" "$tmp_dir/qs.rc" &
+    local p2=$!
+    _upd_fetch_remote_heads_to_file "$UPD_HYPR_REPO" "$tmp_dir/hypr.txt" "$tmp_dir/hypr.rc" &
+    local p3=$!
+    wait "$p1" "$p2" "$p3" 2>/dev/null || true
+
+    local rc_os rc_qs rc_hy offline=0
+    rc_os="$(cat "$tmp_dir/os.rc" 2>/dev/null || echo 1)"
+    rc_qs="$(cat "$tmp_dir/qs.rc" 2>/dev/null || echo 1)"
+    rc_hy="$(cat "$tmp_dir/hypr.rc" 2>/dev/null || echo 1)"
+    [[ "$rc_os" -ne 0 && "$rc_qs" -ne 0 && "$rc_hy" -ne 0 ]] && offline=1
+
+    local -a br_os=() br_qs=() br_hy=() br_common=()
+    _upd_prioritize_main_branch br_os "$tmp_dir/os.txt"
+    _upd_prioritize_main_branch br_qs "$tmp_dir/qs.txt"
+    _upd_prioritize_main_branch br_hy "$tmp_dir/hypr.txt"
+
+    cat "$tmp_dir/os.txt" "$tmp_dir/qs.txt" "$tmp_dir/hypr.txt" | LC_ALL=C sort -u > "$tmp_dir/all.txt"
+    _upd_prioritize_main_branch br_common "$tmp_dir/all.txt"
+    rm -rf "$tmp_dir"
+
+    if [[ "$CHECK_JSON" -eq 1 ]]; then
+        printf '{"offline":%s,"os":%s,"quickshell":%s,"hyprland":%s,"common":%s}\n' \
+            "$([[ "$offline" -eq 1 ]] && echo true || echo false)" \
+            "$(_upd_json_array "${br_os[@]:-}")" \
+            "$(_upd_json_array "${br_qs[@]:-}")" \
+            "$(_upd_json_array "${br_hy[@]:-}")" \
+            "$(_upd_json_array "${br_common[@]:-}")"
+        return 0
+    fi
+
+    log_step "$(_m "Ramas remotas disponibles" "Available remote branches")"
+    printf "  CripertoOS:    %s\n" "${br_os[*]:-—}"
+    printf "  CripertoShell: %s\n" "${br_qs[*]:-—}"
+    printf "  Hyprland:      %s\n" "${br_hy[*]:-—}"
 }
 
 phase_check_updates() {
@@ -301,13 +503,13 @@ phase_check_updates() {
     qs_state_commit="$(_upd_read_state_var "QS_COMMIT" "$(_read_repo_commit "$SCRIPT_DIR/dots/.config/quickshell" "BUNDLE_QS_COMMIT")")"
     hypr_state_commit="$(_upd_read_state_var "HYPR_COMMIT" "$(_read_repo_commit "$SCRIPT_DIR/dots/.config/hypr" "BUNDLE_HYPR_COMMIT")")"
 
-    _upd_probe_repo "$UPD_OS_REPO" "$UPD_OS_BRANCH" "$SCRIPT_DIR" "$os_cache" "$os_state_commit"
+    _upd_probe_repo "$UPD_OS_REPO" "$UPD_OS_BRANCH" "$UPD_OS_ACTIVE_BRANCH" "$SCRIPT_DIR" "$os_cache" "$os_state_commit"
     local os_loc="$_PROBE_LOCAL" os_rem="$_PROBE_REMOTE" os_beh="$_PROBE_BEHIND" os_off="$_PROBE_OFFLINE" os_st="$_PROBE_STATUS"
 
-    _upd_probe_repo "$UPD_QS_REPO" "$UPD_QS_BRANCH" "$XDG_CONFIG_HOME/quickshell" "$qs_cache" "$qs_state_commit"
+    _upd_probe_repo "$UPD_QS_REPO" "$UPD_QS_BRANCH" "$UPD_QS_ACTIVE_BRANCH" "$XDG_CONFIG_HOME/quickshell" "$qs_cache" "$qs_state_commit"
     local qs_loc="$_PROBE_LOCAL" qs_rem="$_PROBE_REMOTE" qs_beh="$_PROBE_BEHIND" qs_git="$_PROBE_IS_GIT" qs_dirty="$_PROBE_DIRTY" qs_off="$_PROBE_OFFLINE" qs_st="$_PROBE_STATUS"
 
-    _upd_probe_repo "$UPD_HYPR_REPO" "$UPD_HYPR_BRANCH" "$XDG_CONFIG_HOME/hypr" "$hypr_cache" "$hypr_state_commit"
+    _upd_probe_repo "$UPD_HYPR_REPO" "$UPD_HYPR_BRANCH" "$UPD_HYPR_ACTIVE_BRANCH" "$XDG_CONFIG_HOME/hypr" "$hypr_cache" "$hypr_state_commit"
     local hy_loc="$_PROBE_LOCAL" hy_rem="$_PROBE_REMOTE" hy_beh="$_PROBE_BEHIND" hy_git="$_PROBE_IS_GIT" hy_dirty="$_PROBE_DIRTY" hy_off="$_PROBE_OFFLINE" hy_st="$_PROBE_STATUS"
 
     local hy_overrides=0
@@ -315,6 +517,7 @@ phase_check_updates() {
         hy_overrides="$(find "$XDG_CONFIG_HOME/hypr/local" -maxdepth 1 -type f -name '*.local.lua' 2>/dev/null | wc -l || echo 0)"
     fi
 
+    _upd_check_local_integrity
     _upd_scan_dots
     _upd_scan_new_packages
 
@@ -322,7 +525,8 @@ phase_check_updates() {
     [[ "$os_off" -eq 1 && "$qs_off" -eq 1 && "$hy_off" -eq 1 ]] && any_offline=1
 
     local pkg_total=$(( ${#UPD_NEW_PACMAN[@]} + ${#UPD_NEW_AUR[@]} + UPD_NOTES_MISSING ))
-    local total_updates=$(( os_beh + qs_beh + hy_beh + pkg_total ))
+    local broken_total="${#UPD_BROKEN_FILES[@]}"
+    local total_updates=$(( os_beh + qs_beh + hy_beh + pkg_total + broken_total ))
     local has_updates="false"
     [[ "$total_updates" -gt 0 ]] && has_updates="true"
 
@@ -330,10 +534,13 @@ phase_check_updates() {
     checked_at="$(date -Iseconds 2>/dev/null || date)"
 
     if [[ "$CHECK_JSON" -eq 1 ]]; then
-        local json_dots json_pac json_aur
-        json_dots="$(_upd_json_array "${DOTS_SCAN_OUTDATED[@]}")"
-        json_pac="$(_upd_json_array "${UPD_NEW_PACMAN[@]}")"
-        json_aur="$(_upd_json_array "${UPD_NEW_AUR[@]}")"
+        local json_dots json_pac json_aur json_broken json_lua json_bins
+        json_dots="$(_upd_json_array "${DOTS_SCAN_OUTDATED[@]:-}")"
+        json_pac="$(_upd_json_array "${UPD_NEW_PACMAN[@]:-}")"
+        json_aur="$(_upd_json_array "${UPD_NEW_AUR[@]:-}")"
+        json_broken="$(_upd_json_array "${UPD_BROKEN_FILES[@]:-}")"
+        json_lua="$(_upd_json_array "${UPD_LUA_ERRORS[@]:-}")"
+        json_bins="$(_upd_json_array "${UPD_MISSING_BINS[@]:-}")"
 
         printf '{'
         printf '"skippedReload":false,'
@@ -341,19 +548,21 @@ phase_check_updates() {
         printf '"totalUpdatesCount":%d,' "$total_updates"
         printf '"checkedAt":"%s",' "$(_upd_json_escape "$checked_at")"
         printf '"offline":%s,' "$([[ "$any_offline" -eq 1 ]] && echo true || echo false)"
-        printf '"os":{"branch":"%s","localCommit":"%s","remoteCommit":"%s","behind":%d,"status":"%s"},' \
-            "$(_upd_json_escape "$UPD_OS_BRANCH")" "$(_upd_json_escape "$os_loc")" "$(_upd_json_escape "$os_rem")" "$os_beh" "$os_st"
-        printf '"quickshell":{"branch":"%s","localCommit":"%s","remoteCommit":"%s","behind":%d,"isGitDev":%s,"dirty":%s,"status":"%s"},' \
-            "$(_upd_json_escape "$UPD_QS_BRANCH")" "$(_upd_json_escape "$qs_loc")" "$(_upd_json_escape "$qs_rem")" "$qs_beh" \
+        printf '"os":{"branch":"%s","activeBranch":"%s","localCommit":"%s","remoteCommit":"%s","behind":%d,"status":"%s"},' \
+            "$(_upd_json_escape "$UPD_OS_BRANCH")" "$(_upd_json_escape "$UPD_OS_ACTIVE_BRANCH")" "$(_upd_json_escape "$os_loc")" "$(_upd_json_escape "$os_rem")" "$os_beh" "$os_st"
+        printf '"quickshell":{"branch":"%s","activeBranch":"%s","localCommit":"%s","remoteCommit":"%s","behind":%d,"isGitDev":%s,"dirty":%s,"status":"%s"},' \
+            "$(_upd_json_escape "$UPD_QS_BRANCH")" "$(_upd_json_escape "$UPD_QS_ACTIVE_BRANCH")" "$(_upd_json_escape "$qs_loc")" "$(_upd_json_escape "$qs_rem")" "$qs_beh" \
             "$([[ "$qs_git" -eq 1 ]] && echo true || echo false)" "$([[ "$qs_dirty" -eq 1 ]] && echo true || echo false)" "$qs_st"
-        printf '"hyprland":{"branch":"%s","localCommit":"%s","remoteCommit":"%s","behind":%d,"isGitDev":%s,"dirty":%s,"localOverrides":%d,"status":"%s"},' \
-            "$(_upd_json_escape "$UPD_HYPR_BRANCH")" "$(_upd_json_escape "$hy_loc")" "$(_upd_json_escape "$hy_rem")" "$hy_beh" \
+        printf '"hyprland":{"branch":"%s","activeBranch":"%s","localCommit":"%s","remoteCommit":"%s","behind":%d,"isGitDev":%s,"dirty":%s,"localOverrides":%d,"status":"%s"},' \
+            "$(_upd_json_escape "$UPD_HYPR_BRANCH")" "$(_upd_json_escape "$UPD_HYPR_ACTIVE_BRANCH")" "$(_upd_json_escape "$hy_loc")" "$(_upd_json_escape "$hy_rem")" "$hy_beh" \
             "$([[ "$hy_git" -eq 1 ]] && echo true || echo false)" "$([[ "$hy_dirty" -eq 1 ]] && echo true || echo false)" "$hy_overrides" "$hy_st"
         printf '"dots":{"outdatedCount":%d,"conflictCount":%d,"changedFiles":%s},' \
             "${#DOTS_SCAN_OUTDATED[@]}" "${#DOTS_SCAN_CONFLICTS[@]}" "$json_dots"
-        printf '"packages":{"missingPacman":%s,"missingAur":%s,"notesLocalVersion":"%s","notesRemoteVersion":"%s","notesUpdateAvailable":%s}' \
+        printf '"packages":{"missingPacman":%s,"missingAur":%s,"notesLocalVersion":"%s","notesRemoteVersion":"%s","notesUpdateAvailable":%s},' \
             "$json_pac" "$json_aur" "$(_upd_json_escape "$UPD_NOTES_CUR_VER")" "$(_upd_json_escape "$UPD_NOTES_REM_VER")" \
             "$([[ "$UPD_NOTES_MISSING" -eq 1 ]] && echo true || echo false)"
+        printf '"integrity":{"brokenFiles":%s,"luaErrors":%s,"missingBins":%s,"depsMetaStatus":"%s"}' \
+            "$json_broken" "$json_lua" "$json_bins" "$(_upd_json_escape "$UPD_DEPS_META_STATUS")"
         printf '}\n'
         return 0
     fi
@@ -365,6 +574,13 @@ phase_check_updates() {
     printf "  OS/dots/*.conf: %d (%d %s)\n" "${#DOTS_SCAN_OUTDATED[@]}" "${#DOTS_SCAN_CONFLICTS[@]}" "$(_m "modificados en local" "modified locally")"
     printf "  Pacman (%d): %s\n" "${#UPD_NEW_PACMAN[@]}" "${UPD_NEW_PACMAN[*]:-—}"
     printf "  AUR (%d):    %s\n" "${#UPD_NEW_AUR[@]}" "${UPD_NEW_AUR[*]:-—}"
+    printf "  quickshell-deps: %s\n" "$UPD_DEPS_META_STATUS"
+    if [[ "${#UPD_BROKEN_FILES[@]}" -gt 0 ]]; then
+        printf "  ${C_RED}%s:${C_RST} %s\n" "$(_m "Archivos base dañados/faltantes" "Missing/damaged core files")" "${UPD_BROKEN_FILES[*]}"
+    fi
+    if [[ "${#UPD_LUA_ERRORS[@]}" -gt 0 ]]; then
+        printf "  ${C_YLW}%s:${C_RST} %s\n" "$(_m "Errores de sintaxis Lua" "Lua syntax errors")" "${UPD_LUA_ERRORS[*]}"
+    fi
     if [[ "$UPD_NOTES_MISSING" -eq 1 ]]; then
         printf "  GitHub / [criperto]: criperto-notes (%s)\n" "${UPD_NOTES_REM_VER:-latest}"
     fi
@@ -393,14 +609,20 @@ _upd_fetch_mirror_repo() {
     local label="$4"
 
     command -v git >/dev/null 2>&1 || return 1
+    _is_valid_branch_name "$branch" || return 1
     mkdir -p "$(dirname "$cache_dir")"
     if [[ -d "$cache_dir/.git" ]]; then
         local cur_url cur_b
         cur_url="$(git -C "$cache_dir" remote get-url origin 2>/dev/null || true)"
         cur_b="$(git -C "$cache_dir" symbolic-ref --short HEAD 2>/dev/null || true)"
-        if [[ "$cur_url" == "$url" && "$cur_b" == "$branch" ]]; then
+        if [[ "$cur_url" == "$url" ]]; then
             log_info "$(_m "Actualizando espejo local de $label ($branch)..." "Updating local mirror for $label ($branch)...")"
-            if GIT_TERMINAL_PROMPT=0 git -C "$cache_dir" pull --ff-only origin "$branch" 2>/dev/null; then
+            if [[ "$cur_b" == "$branch" ]] \
+                && GIT_TERMINAL_PROMPT=0 git -C "$cache_dir" fetch --depth=1 origin "refs/heads/$branch" 2>/dev/null \
+                && git -C "$cache_dir" reset --hard FETCH_HEAD >/dev/null 2>&1; then
+                return 0
+            elif GIT_TERMINAL_PROMPT=0 git -C "$cache_dir" fetch --depth=1 origin "refs/heads/$branch" 2>/dev/null \
+                && git -C "$cache_dir" checkout -B "$branch" FETCH_HEAD >/dev/null 2>&1; then
                 return 0
             fi
         fi
@@ -422,6 +644,7 @@ _upd_sync_hypr_clean_from_source() {
     local item
     for item in hyprland.lua defaults conf scripts LICENSE README.md .gitignore; do
         if [[ -e "$dst/$item" ]]; then
+            chmod -R u+w "$dst/$item" 2>/dev/null || true
             cp -a "$dst/$item" "$bak_dir/hypr/" 2>/dev/null || true
         fi
     done
@@ -467,16 +690,31 @@ _upd_sync_hypr_clean_from_source() {
         fi
     fi
 
-    # Actualizar hyprland.lua, defaults/, conf/ y archivos raíz del repo (nunca local/ ni hyprsunset.conf)
+    # Reemplazar limpiamente defaults/ y conf/ (sanea archivos rotos o extraños dejados por error; nunca toca local/ ni hyprsunset.conf)
     local top
     for top in defaults conf; do
         if [[ -d "$src_root/$top" ]]; then
-            mkdir -p "$dst/$top"
-            cp -a --no-preserve=ownership "$src_root/$top/." "$dst/$top/"
+            local saved_hs=""
+            if [[ "$top" == "conf" && -f "$dst/conf/hyprsunset.conf" && ! -f "$dst/hyprsunset.conf" ]]; then
+                saved_hs="$(mktemp)"
+                cp -a "$dst/conf/hyprsunset.conf" "$saved_hs" 2>/dev/null || true
+            fi
+            local stage_sub="$dst/.${top}.staging.$$"
+            rm -rf "$stage_sub"
+            mkdir -p "$stage_sub"
+            cp -a --no-preserve=ownership "$src_root/$top/." "$stage_sub/"
+            rm -rf "$dst/$top"
+            mv "$stage_sub" "$dst/$top"
+            if [[ -n "$saved_hs" && -f "$saved_hs" ]]; then
+                cp -a "$saved_hs" "$dst/hyprsunset.conf" 2>/dev/null || true
+                rm -f "$saved_hs"
+            fi
         fi
     done
+
     for top in hyprland.lua LICENSE README.md .gitignore; do
         if [[ -f "$src_root/$top" ]]; then
+            rm -f "$dst/$top" 2>/dev/null || true
             cp -af --no-preserve=ownership "$src_root/$top" "$dst/$top"
         fi
     done
@@ -490,19 +728,38 @@ _upd_sync_hypr_clean_from_source() {
     _DEPLOYED_HYPR_COMMIT="$(_read_repo_commit "$src_root" "BUNDLE_HYPR_COMMIT")"
 }
 
+_upd_validate_hypr_lua() {
+    command -v luac >/dev/null 2>&1 || return 0
+    local hypr_dir="$XDG_CONFIG_HOME/hypr"
+    if [[ -f "$hypr_dir/hyprland.lua" ]]; then
+        local err
+        if ! err="$(luac -p "$hypr_dir/hyprland.lua" 2>&1)"; then
+            log_warn "$(_m "Error de sintaxis en hyprland.lua:" "Syntax error in hyprland.lua:") $err"
+        fi
+    fi
+    if [[ -d "$hypr_dir/local" ]]; then
+        local lf err
+        while IFS= read -r -d '' lf; do
+            if ! err="$(luac -p "$lf" 2>&1)"; then
+                log_warn "$(_m "Error de sintaxis en tu override local (se conservará intacto, pero Hyprland usará defaults hasta corregirlo):" "Syntax error in your local override (kept untouched, Hyprland will fall back to defaults until fixed):") $err"
+            fi
+        done < <(find "$hypr_dir/local" -maxdepth 1 -type f -name '*.local.lua' -print0 2>/dev/null | LC_ALL=C sort -z)
+    fi
+}
+
 _upd_reapply_user_preferences() {
     local qs_dir="$XDG_CONFIG_HOME/quickshell/CripertoShell"
     local cfg_dir="$XDG_CONFIG_HOME/cripertoshell"
     [[ -d "$qs_dir" ]] || return 0
 
-    if [[ -f "$cfg_dir/font.conf" && -x "$qs_dir/scripts/settings/apply-system-font.sh" ]]; then
+    if [[ -f "$cfg_dir/font.conf" && -f "$qs_dir/scripts/settings/apply-system-font.sh" ]]; then
         local f_fam f_sz m_fam m_sz
         f_fam="$(awk -F'=' '/^[[:space:]]*systemFontFamily[[:space:]]*=/{print substr($0,index($0,"=")+1);exit}' "$cfg_dir/font.conf" 2>/dev/null | xargs || true)"
         f_sz="$(awk -F'=' '/^[[:space:]]*systemFontSize[[:space:]]*=/{print substr($0,index($0,"=")+1);exit}' "$cfg_dir/font.conf" 2>/dev/null | xargs || true)"
         m_fam="$(awk -F'=' '/^[[:space:]]*systemMonospaceFontFamily[[:space:]]*=/{print substr($0,index($0,"=")+1);exit}' "$cfg_dir/font.conf" 2>/dev/null | xargs || true)"
         m_sz="$(awk -F'=' '/^[[:space:]]*systemMonospaceFontSize[[:space:]]*=/{print substr($0,index($0,"=")+1);exit}' "$cfg_dir/font.conf" 2>/dev/null | xargs || true)"
         if [[ -n "$f_fam" && -n "$f_sz" && -n "$m_fam" && -n "$m_sz" ]]; then
-            "$qs_dir/scripts/settings/apply-system-font.sh" "$f_fam" "$f_sz" "$m_fam" "$m_sz" >/dev/null 2>&1 || true
+            bash "$qs_dir/scripts/settings/apply-system-font.sh" "$f_fam" "$f_sz" "$m_fam" "$m_sz" >/dev/null 2>&1 || true
         fi
     fi
 
@@ -511,23 +768,23 @@ _upd_reapply_user_preferences() {
         a_th="$(awk -F'=' '/^[[:space:]]*appTheme[[:space:]]*=/{print substr($0,index($0,"=")+1);exit}' "$cfg_dir/icontheme.conf" 2>/dev/null | xargs || true)"
         c_th="$(awk -F'=' '/^[[:space:]]*cursorTheme[[:space:]]*=/{print substr($0,index($0,"=")+1);exit}' "$cfg_dir/icontheme.conf" 2>/dev/null | xargs || true)"
         c_sz="$(awk -F'=' '/^[[:space:]]*cursorSize[[:space:]]*=/{print substr($0,index($0,"=")+1);exit}' "$cfg_dir/icontheme.conf" 2>/dev/null | xargs || true)"
-        if [[ -n "$a_th" && -x "$qs_dir/scripts/settings/apply-icon-theme.sh" ]]; then
-            "$qs_dir/scripts/settings/apply-icon-theme.sh" "$a_th" >/dev/null 2>&1 || true
+        if [[ -n "$a_th" && -f "$qs_dir/scripts/settings/apply-icon-theme.sh" ]]; then
+            bash "$qs_dir/scripts/settings/apply-icon-theme.sh" "$a_th" >/dev/null 2>&1 || true
         fi
-        if [[ -n "$c_th" && -n "$c_sz" && -x "$qs_dir/scripts/settings/apply-cursor-theme.sh" ]]; then
-            "$qs_dir/scripts/settings/apply-cursor-theme.sh" "$c_th" "$c_sz" >/dev/null 2>&1 || true
+        if [[ -n "$c_th" && -n "$c_sz" && -f "$qs_dir/scripts/settings/apply-cursor-theme.sh" ]]; then
+            bash "$qs_dir/scripts/settings/apply-cursor-theme.sh" "$c_th" "$c_sz" >/dev/null 2>&1 || true
         fi
     fi
 
-    if [[ -x "$qs_dir/scripts/theme/apply-window-opacity.sh" ]]; then
-        "$qs_dir/scripts/theme/apply-window-opacity.sh" >/dev/null 2>&1 || true
+    if [[ -f "$qs_dir/scripts/theme/apply-window-opacity.sh" ]]; then
+        bash "$qs_dir/scripts/theme/apply-window-opacity.sh" >/dev/null 2>&1 || true
     fi
 
-    if [[ -s "$XDG_CACHE_HOME/qs-wallpaper/current" && -x "$qs_dir/scripts/runtime/wallpaper.sh" ]]; then
+    if [[ -s "$XDG_CACHE_HOME/qs-wallpaper/current" && -f "$qs_dir/scripts/runtime/wallpaper.sh" ]]; then
         local cur_wp
         cur_wp="$(head -n1 "$XDG_CACHE_HOME/qs-wallpaper/current" 2>/dev/null | tr -d '\r' || true)"
         if [[ -n "$cur_wp" && -f "$cur_wp" ]]; then
-            "$qs_dir/scripts/runtime/wallpaper.sh" --theme-only -q "$cur_wp" >/dev/null 2>&1 || true
+            bash "$qs_dir/scripts/runtime/wallpaper.sh" --theme-only -q "$cur_wp" >/dev/null 2>&1 || true
         fi
     fi
 }
@@ -632,6 +889,7 @@ _upd_apply_optional_dots() {
                 cp -a "$dst" "$bak_dir/dots/$rel" 2>/dev/null || true
             fi
             mkdir -p "$(dirname "$dst")"
+            chmod u+w "$dst" 2>/dev/null || true
             cp -f "$tmp_up" "$dst"
             applied_count=$((applied_count + 1))
             [[ "$rel" == .config/uwsm/* ]] && uwsm_changed=1
@@ -669,42 +927,81 @@ _upd_init_sudo_askpass_preferred() {
     _init_privilege_escalation
 }
 
+_upd_preflight_tools() {
+    command -v pacman >/dev/null 2>&1 || return 0
+    local -a missing_core=()
+    command -v git >/dev/null 2>&1 || missing_core+=("git")
+    command -v curl >/dev/null 2>&1 || missing_core+=("curl")
+    command -v tar >/dev/null 2>&1 || missing_core+=("tar")
+    [[ "${#missing_core[@]}" -eq 0 ]] && return 0
+
+    log_warn "$(_m "Faltan herramientas básicas para actualizar: ${missing_core[*]}" "Missing core tools required to update: ${missing_core[*]}")"
+    if confirm "$(_m "¿Instalar herramientas base faltantes (${missing_core[*]}) ahora?" "Install missing core tools (${missing_core[*]}) now?")" "Y"; then
+        _upd_init_sudo_askpass_preferred || return 1
+        _sudo pacman -S --needed --noconfirm "${missing_core[@]}" || \
+            log_warn "$(_m "No se pudieron instalar ${missing_core[*]}; intentá 'sudo pacman -Syu ${missing_core[*]}'" "Could not install ${missing_core[*]}; try 'sudo pacman -Syu ${missing_core[*]}'")"
+    fi
+}
+
 _upd_install_missing_packages() {
     if [[ "$SKIP_PKGS" -eq 1 ]]; then
-        log_info "$(_m "Comprobación de paquetes nuevos omitida (--skip-pkgs)" "New package check skipped (--skip-pkgs)")"
+        log_info "$(_m "Comprobación de paquetes faltantes omitida (--skip-pkgs)" "Missing package check skipped (--skip-pkgs)")"
         return 0
     fi
 
+    _upd_check_local_integrity
     _upd_scan_new_packages
     local total_missing=$(( ${#UPD_NEW_PACMAN[@]} + ${#UPD_NEW_AUR[@]} + UPD_NOTES_MISSING ))
+    local meta_status="$UPD_DEPS_META_STATUS"
+
     if [[ "$total_missing" -eq 0 ]]; then
-        log_ok "$(_m "No hay paquetes nuevos faltantes en packages.txt" "No new missing packages in packages.txt")"
+        log_ok "$(_m "Todos los paquetes requeridos de packages.txt están instalados" "All required packages in packages.txt are installed")"
+        if [[ "$meta_status" == "missing" || "$meta_status" == "outdated" || "$REPAIR_MODE" -eq 1 ]]; then
+            log_info "$(_m "Sincronizando meta-paquete quickshell-deps para proteger dependencias contra borrado de huérfanos..." "Syncing quickshell-deps meta-package to protect dependencies from orphan removal...")"
+            if _upd_init_sudo_askpass_preferred; then
+                _sync_quickshell_deps_metapackage
+            fi
+        fi
         return 0
     fi
 
-    printf "\n  ${C_BLU}%s${C_RST}\n" "$(_m "Paquetes nuevos faltantes detectados (no modifica paquetes ya instalados):" "New missing packages detected (already installed packages untouched):")"
+    printf "\n  ${C_BLU}%s${C_RST}\n" "$(_m "Paquetes faltantes o nuevos detectados (no actualiza paquetes ya instalados):" "Missing or new packages detected (already installed packages untouched):")"
     printf "    ${C_BLU}Pacman (%d):${C_RST} %s\n" "${#UPD_NEW_PACMAN[@]}" "${UPD_NEW_PACMAN[*]:-—}"
     printf "    ${C_YLW}AUR / paru (%d):${C_RST} %s\n" "${#UPD_NEW_AUR[@]}" "${UPD_NEW_AUR[*]:-—}"
     if [[ "$UPD_NOTES_MISSING" -eq 1 ]]; then
         printf "    ${C_GRN}criperto-notes:${C_RST} %s\n" "${UPD_NOTES_REM_VER:-GitHub / [criperto]}"
     fi
 
-    if ! confirm "$(_m "¿Instalar estos paquetes nuevos ahora?" "Install these new packages now?")" "Y"; then
-        log_info "$(_m "Instalación de paquetes nuevos omitida por el usuario" "New package installation skipped by user")"
+    if ! confirm "$(_m "¿Instalar estos paquetes ahora?" "Install these packages now?")" "Y"; then
+        log_info "$(_m "Instalación de paquetes omitida por el usuario" "Package installation skipped by user")"
         return 0
     fi
 
     _upd_init_sudo_askpass_preferred || return 1
 
+    # Primero reparar paquetes cuyos binarios en disco fueron borrados (sin --needed para restaurar archivos)
+    if [[ "${#UPD_REPAIR_PKGS[@]}" -gt 0 ]]; then
+        log_info "$(_m "Reinstalando paquetes con binarios faltantes en disco: ${UPD_REPAIR_PKGS[*]}" "Reinstalling packages with missing binaries on disk: ${UPD_REPAIR_PKGS[*]}")"
+        _sudo pacman -S --noconfirm "${UPD_REPAIR_PKGS[@]}" || \
+            log_warn "$(_m "No se pudieron reinstalar paquetes dañados con la DB local actual" "Could not reinstall broken packages with current local DB")"
+    fi
+
+    # Nunca usar 'pacman -Sy <pkg>' (actualización parcial peligrosa en Arch Linux).
+    # Intentar primero 'pacman -S --needed' con la DB actual; si falla por mirrors desactualizados,
+    # ofrecer 'pacman -Syu --needed' completo y seguro.
     if [[ "${#UPD_NEW_PACMAN[@]}" -gt 0 ]]; then
-        _sudo pacman -Sy --needed --noconfirm "${UPD_NEW_PACMAN[@]}" || \
-            _sudo pacman -S --needed "${UPD_NEW_PACMAN[@]}" || \
-            log_warn "$(_m "Algunos paquetes de pacman no se pudieron instalar" "Some pacman packages failed to install")"
+        if ! _sudo pacman -S --needed --noconfirm "${UPD_NEW_PACMAN[@]}"; then
+            log_warn "$(_m "La base local de pacman parece desactualizada (evitamos 'pacman -Sy' parcial para no romper librerías en Arch)." "Local pacman DB appears outdated (avoiding unsafe partial 'pacman -Sy' on Arch).")"
+            if confirm "$(_m "¿Ejecutar actualización segura completa 'pacman -Syu --needed' e instalar estos paquetes?" "Run safe full upgrade 'pacman -Syu --needed' and install these packages?")" "Y"; then
+                _sudo pacman -Syu --needed "${UPD_NEW_PACMAN[@]}" || \
+                    log_warn "$(_m "Algunos paquetes de pacman no se pudieron instalar" "Some pacman packages failed to install")"
+            fi
+        fi
     fi
 
     if [[ "${#UPD_NEW_AUR[@]}" -gt 0 ]]; then
         if ! _ensure_paru; then
-            log_warn "$(_m "'paru' no disponible; omitiendo paquetes AUR nuevos: ${UPD_NEW_AUR[*]}" "'paru' unavailable; skipping new AUR packages: ${UPD_NEW_AUR[*]}")"
+            log_warn "$(_m "'paru' no disponible; omitiendo paquetes AUR: ${UPD_NEW_AUR[*]}" "'paru' unavailable; skipping AUR packages: ${UPD_NEW_AUR[*]}")"
         else
             _paru_exec -S --needed --noconfirm --skipreview --noprovides "${UPD_NEW_AUR[@]}" || \
                 log_warn "$(_m "Algunos paquetes AUR no se pudieron instalar" "Some AUR packages failed to install")"
@@ -714,6 +1011,9 @@ _upd_install_missing_packages() {
     if [[ "$UPD_NOTES_MISSING" -eq 1 ]]; then
         _install_criperto_notes
     fi
+
+    # Sincronizar meta-paquete quickshell-deps para proteger todas las dependencias instaladas contra limpieza de huérfanos
+    _sync_quickshell_deps_metapackage
 }
 
 _upd_sync_system_layer_if_possible() {
@@ -744,11 +1044,18 @@ _upd_sync_system_layer_if_possible() {
 
 phase_update() {
     _upd_resolve_repo_vars
-    log_step "$(_m "Actualización CripertoOS (CripertoShell + Hyprland + Dotfiles)" "CripertoOS Update (CripertoShell + Hyprland + Dotfiles)")"
+    if [[ "$REPAIR_MODE" -eq 1 ]]; then
+        log_step "$(_m "Reparación y actualización CripertoOS (CripertoShell + Hyprland + Dotfiles)" "CripertoOS Repair & Update (CripertoShell + Hyprland + Dotfiles)")"
+    else
+        log_step "$(_m "Actualización CripertoOS (CripertoShell + Hyprland + Dotfiles)" "CripertoOS Update (CripertoShell + Hyprland + Dotfiles)")"
+    fi
 
-    # Paso 0: auto-actualizar CripertoOS (git limpio o copia OS.zip vía caché espejo)
+    _upd_preflight_tools || true
+
+    # Paso 0: auto-actualizar CripertoOS (soporta cambio de rama limpio sin romper checkout dev)
     if [[ "$SKIP_OS_SELF_UPDATE" -eq 0 ]]; then
-        if [[ -d "$SCRIPT_DIR/.git" ]]; then
+        local os_cache="$XDG_CACHE_HOME/criperto-repos/CripertoShell"
+        if [[ -d "$SCRIPT_DIR/.git" && "$UPD_OS_BRANCH" == "$UPD_OS_ACTIVE_BRANCH" ]]; then
             if [[ -z "$(git -C "$SCRIPT_DIR" status --porcelain 2>/dev/null || true)" ]]; then
                 local before_os_sha after_os_sha
                 before_os_sha="$(git -C "$SCRIPT_DIR" rev-parse HEAD 2>/dev/null || true)"
@@ -763,14 +1070,17 @@ phase_update() {
                 log_warn "$(_m "CripertoOS en $SCRIPT_DIR tiene cambios sin commitear; se usa el estado local." "CripertoOS at $SCRIPT_DIR has uncommitted changes; keeping current checkout.")"
             fi
         else
-            local cur_os_sha os_rem_sha os_cache="$XDG_CACHE_HOME/criperto-repos/CripertoShell"
+            local cur_os_sha os_rem_sha need_os_fetch=0
             cur_os_sha="$(_upd_read_state_var "OS_COMMIT" "$(_read_repo_commit "$SCRIPT_DIR" "BUNDLE_OS_COMMIT")")"
             os_rem_sha="$(timeout 6 env GIT_TERMINAL_PROMPT=0 git ls-remote "$UPD_OS_REPO" "refs/heads/$UPD_OS_BRANCH" 2>/dev/null | awk '{print $1; exit}' || true)"
-            if [[ -n "$os_rem_sha" && "$os_rem_sha" != "$cur_os_sha" ]]; then
+            if [[ -n "$os_rem_sha" && ( "$os_rem_sha" != "$cur_os_sha" || "$UPD_OS_BRANCH" != "$UPD_OS_ACTIVE_BRANCH" ) ]]; then
+                need_os_fetch=1
+            fi
+            if [[ "$need_os_fetch" -eq 1 ]]; then
                 if _upd_fetch_mirror_repo "$UPD_OS_REPO" "$UPD_OS_BRANCH" "$os_cache" "CripertoOS"; then
                     mkdir -p "$CRIPERTO_STATE_DIR"
                     printf '%s\n' "$os_cache" > "$CRIPERTO_STATE_DIR/installer-dir"
-                    log_ok "$(_m "CripertoOS actualizado ($UPD_OS_BRANCH); relanzando..." "CripertoOS updated ($UPD_OS_BRANCH); restarting...")"
+                    log_ok "$(_m "CripertoOS actualizado a rama $UPD_OS_BRANCH; relanzando..." "CripertoOS updated to branch $UPD_OS_BRANCH; restarting...")"
                     exec bash "$os_cache/setup.sh" "${_ORIG_ARGS[@]}" --skip-os-self-update
                 fi
             fi
@@ -784,7 +1094,7 @@ phase_update() {
     mkdir -p "$bak_dir"
 
     # Paso 2: CripertoShell (~/.config/quickshell) manteniendo ~/.config/cripertoshell/*.conf
-    log_step "$(_m "Paso 1/4: Actualizando CripertoShell (conservando ~/.config/cripertoshell/*.conf)" "Step 1/4: Updating CripertoShell (preserving ~/.config/cripertoshell/*.conf)")"
+    log_step "$(_m "Paso 1/4: Actualizando CripertoShell ($UPD_QS_BRANCH — conserva ~/.config/cripertoshell/*.conf)" "Step 1/4: Updating CripertoShell ($UPD_QS_BRANCH — preserves ~/.config/cripertoshell/*.conf)")"
     local qs_root="$XDG_CONFIG_HOME/quickshell"
     local qs_dir="$qs_root/CripertoShell"
     if [[ -d "$qs_dir" ]]; then
@@ -806,17 +1116,18 @@ phase_update() {
             _DEPLOYED_QS_COMMIT="$(_read_repo_commit "$qs_local_fallback" "BUNDLE_QS_COMMIT")"
             log_ok "$(_m "CripertoShell actualizado desde origen local ($qs_local_fallback)" "CripertoShell updated from local source ($qs_local_fallback)")"
         else
-            log_warn "$(_m "No se pudo descargar actualización de Quickshell-config; se conserva instalación actual." "Could not fetch Quickshell-config update; keeping current install.")"
+            log_warn "$(_m "No se pudo descargar actualización de Quickshell-config ($UPD_QS_BRANCH); se conserva instalación actual." "Could not fetch Quickshell-config update ($UPD_QS_BRANCH); keeping current install.")"
         fi
     fi
 
     mkdir -p "$XDG_CONFIG_HOME/cripertoshell"
-    if [[ -x "$qs_dir/scripts/setup/post-update.sh" ]]; then
-        "$qs_dir/scripts/setup/post-update.sh" --refresh-themes "$qs_dir" "$XDG_CONFIG_HOME/cripertoshell" >/dev/null || true
+    if [[ -f "$qs_dir/scripts/setup/post-update.sh" ]]; then
+        chmod +x "$qs_dir/scripts/setup/post-update.sh" 2>/dev/null || true
+        bash "$qs_dir/scripts/setup/post-update.sh" --refresh-themes "$qs_dir" "$XDG_CONFIG_HOME/cripertoshell" >/dev/null || true
     fi
 
     # Paso 3: Hyprland (defaults/, conf/, hyprland.lua + sobrescritura de scripts/; conserva local/*.local.lua)
-    log_step "$(_m "Paso 2/4: Actualizando Hyprland (defaults/, conf/ y scripts/; local/*.local.lua intactos)" "Step 2/4: Updating Hyprland (defaults/, conf/ & scripts/; local/*.local.lua untouched)")"
+    log_step "$(_m "Paso 2/4: Actualizando Hyprland ($UPD_HYPR_BRANCH — local/*.local.lua intactos)" "Step 2/4: Updating Hyprland ($UPD_HYPR_BRANCH — local/*.local.lua untouched)")"
     local hypr_dir="$XDG_CONFIG_HOME/hypr"
     if [[ -d "$hypr_dir/.git" ]]; then
         mkdir -p "$bak_dir/hypr"
@@ -836,17 +1147,19 @@ phase_update() {
             _upd_sync_hypr_clean_from_source "$hypr_local_fallback" "$bak_dir"
             log_ok "$(_m "Hyprland actualizado desde origen local ($hypr_local_fallback)" "Hyprland updated from local source ($hypr_local_fallback)")"
         else
-            log_warn "$(_m "No se pudo descargar actualización de Hyprland-config; se conserva estado actual." "Could not fetch Hyprland-config update; keeping current state.")"
+            log_warn "$(_m "No se pudo descargar actualización de Hyprland-config ($UPD_HYPR_BRANCH); se conserva estado actual." "Could not fetch Hyprland-config update ($UPD_HYPR_BRANCH); keeping current state.")"
         fi
     fi
+    _upd_validate_hypr_lua
 
-    # Paso 4: Otros .confs opcionales (OS/dots) + Paquetes nuevos faltantes
-    log_step "$(_m "Paso 3/4: Otros dotfiles opcionales y paquetes nuevos" "Step 3/4: Optional dotfiles & new packages")"
+    # Paso 4: Otros .confs opcionales (OS/dots) + Paquetes faltantes/nuevos + quickshell-deps
+    log_step "$(_m "Paso 3/4: Otros dotfiles opcionales, paquetes y protección de dependencias" "Step 3/4: Optional dotfiles, packages & dependency protection")"
     _upd_apply_optional_dots "$bak_dir"
     _upd_install_missing_packages
 
     # Paso 5: Symlinks, estado, /etc/skel y recarga en vivo (con guardia lockscreen)
     log_step "$(_m "Paso 4/4: Symlinks, capa compartida y recarga en vivo" "Step 4/4: Symlinks, shared layer & live reload")"
+    _DEPLOYED_OS_BRANCH="$UPD_OS_BRANCH"
     _DEPLOYED_QS_BRANCH="$UPD_QS_BRANCH"
     _DEPLOYED_HYPR_BRANCH="$UPD_HYPR_BRANCH"
     _fix_symlinks
@@ -859,13 +1172,14 @@ phase_update() {
         log_ok "$(_m "Hyprland recargado (hyprctl reload)" "Hyprland reloaded (hyprctl reload)")"
     fi
 
-    if [[ -x "$qs_dir/scripts/cli/qs-reload" ]] && command -v qs >/dev/null 2>&1 && qs -c CripertoShell ipc show >/dev/null 2>&1; then
+    if [[ -f "$qs_dir/scripts/cli/qs-reload" ]] && command -v qs >/dev/null 2>&1 && qs -c CripertoShell ipc show >/dev/null 2>&1; then
         local lock_st
         lock_st="$(qs -c CripertoShell ipc call lockscreen isLocked 2>/dev/null || true)"
         if [[ "$lock_st" == *"true"* ]]; then
             log_warn "$(_m "Pantalla bloqueada: recarga de Quickshell diferida hasta desbloquear." "Screen locked: Quickshell reload deferred until unlock.")"
         else
-            "$qs_dir/scripts/cli/qs-reload" || true
+            chmod +x "$qs_dir/scripts/cli/qs-reload" 2>/dev/null || true
+            bash "$qs_dir/scripts/cli/qs-reload" || true
         fi
     fi
 
@@ -884,6 +1198,7 @@ phase_update_rollback() {
     fi
 
     if [[ -d "$latest/quickshell/CripertoShell" && ! -d "$XDG_CONFIG_HOME/quickshell/.git" ]]; then
+        chmod -R u+w "$XDG_CONFIG_HOME/quickshell/CripertoShell" 2>/dev/null || true
         rm -rf "$XDG_CONFIG_HOME/quickshell/CripertoShell"
         cp -a "$latest/quickshell/CripertoShell" "$XDG_CONFIG_HOME/quickshell/CripertoShell"
         log_ok "$(_m "Restaurado CripertoShell desde $latest" "Restored CripertoShell from $latest")"
@@ -893,6 +1208,7 @@ phase_update_rollback() {
         local item
         for item in hyprland.lua defaults conf scripts; do
             if [[ -e "$latest/hypr/$item" ]]; then
+                chmod -R u+w "$XDG_CONFIG_HOME/hypr/$item" 2>/dev/null || true
                 rm -rf "$XDG_CONFIG_HOME/hypr/$item"
                 cp -a "$latest/hypr/$item" "$XDG_CONFIG_HOME/hypr/$item"
             fi
@@ -906,6 +1222,7 @@ phase_update_rollback() {
             rel="${bfile#"$latest/dots/"}"
             dst="$(_dot_resolve_target_path "$rel")"
             mkdir -p "$(dirname "$dst")"
+            chmod u+w "$dst" 2>/dev/null || true
             cp -a "$bfile" "$dst"
         done < <(find "$latest/dots" -type f -print0)
         _record_dots_hashes

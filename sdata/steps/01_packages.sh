@@ -476,9 +476,10 @@ _install_criperto_notes() {
         cur_ver="$(pacman -Q criperto-notes 2>/dev/null | awk '{print $2}' | cut -d- -f1 || true)"
     fi
 
-    # Intentar primero vía repositorio nativo [criperto] de pacman (GitHub Releases rolling tag 'repo')
+    # Registrar repo [criperto] en pacman.conf para futuros pacman -Syu del usuario.
+    # Solo instalar directo desde [criperto] si la DB ya está sincronizada (nunca hacer pacman -Sy parcial).
     if [[ "${SKIP_CRIPERTO_REPO:-0}" -eq 0 ]] && _ensure_pacman_criperto_repo "${PACMAN_CONF:-/etc/pacman.conf}"; then
-        if _sudo pacman -Sy --noconfirm >/dev/null 2>&1 && pacman -Si criperto/criperto-notes >/dev/null 2>&1; then
+        if pacman -Si criperto/criperto-notes >/dev/null 2>&1; then
             if _sudo pacman -S --needed --noconfirm criperto/criperto-notes; then
                 log_ok "$(_m "criperto-notes instalado/actualizado vía pacman ([criperto])" "criperto-notes installed/updated via pacman ([criperto])")"
                 _set_criperto_notes_default_mime
@@ -816,6 +817,180 @@ _classify_missing_packages() {
     done
 }
 
+_collect_installed_meta_deps() {
+    local -n _out_meta="$1"
+    _out_meta=()
+    command -v pacman >/dev/null 2>&1 || return 1
+
+    local -a declared=() raw_deps=()
+    _collect_declared_packages "quickshell" declared || return 1
+
+    local tok dep
+    for tok in "${declared[@]}"; do
+        dep="${tok#*/}"
+        [[ -n "$dep" && "$dep" != "paru" ]] || continue
+        if [[ "$dep" == "quickshell" || "$dep" == "quickshell-git" ]]; then
+            if pacman -T "quickshell" >/dev/null 2>&1; then
+                raw_deps+=("quickshell")
+            elif pacman -Qq "quickshell-git" >/dev/null 2>&1; then
+                raw_deps+=("quickshell-git")
+            fi
+            continue
+        fi
+        if pacman -Qq "$dep" >/dev/null 2>&1 || pacman -T "$dep" >/dev/null 2>&1; then
+            raw_deps+=("$dep")
+        fi
+    done
+
+    if [[ "${#raw_deps[@]}" -gt 0 ]]; then
+        while IFS= read -r dep; do
+            [[ -n "$dep" ]] && _out_meta+=("$dep")
+        done < <(printf '%s\n' "${raw_deps[@]}" | LC_ALL=C sort -u)
+    fi
+}
+
+_quickshell_deps_meta_status() {
+    command -v pacman >/dev/null 2>&1 || { printf 'unavailable\n'; return 0; }
+    if ! pacman -Qq quickshell-deps >/dev/null 2>&1; then
+        printf 'missing\n'
+        return 0
+    fi
+
+    local -a target_deps=()
+    _collect_installed_meta_deps target_deps || { printf 'synced\n'; return 0; }
+
+    local target_str cur_str
+    target_str="$(printf '%s\n' "${target_deps[@]}" | LC_ALL=C sort -u)"
+    cur_str="$(LC_ALL=C pacman -Qi quickshell-deps 2>/dev/null \
+        | awk '/^Depends On[[:space:]]*:/ { sub(/^[^:]*:[[:space:]]*/, ""); print; exit }' \
+        | tr ' ' '\n' | grep -v '^None$' | grep -v '^$' | LC_ALL=C sort -u || true)"
+
+    if [[ "$target_str" == "$cur_str" ]]; then
+        printf 'synced\n'
+    else
+        printf 'outdated\n'
+    fi
+}
+
+_build_quickshell_deps_pkg_file() {
+    local build_dir="$1"
+    local pkgver="$2"
+    local pkgrel="$3"
+    shift 3
+    local -a deps=("$@")
+
+    local dep_lines=""
+    local d
+    for d in "${deps[@]}"; do
+        dep_lines+="  '${d}'"$'\n'
+    done
+
+    cat > "$build_dir/PKGBUILD" <<EOF
+# Maintainer: Criperto (auto-synced from sdata/manifests/packages.txt)
+pkgname=quickshell-deps
+pkgver=${pkgver}
+pkgrel=${pkgrel}
+pkgdesc="Meta-paquete sincronizado con dependencias requeridas de CripertoShell (evita borrado por huérfanos)"
+arch=('any')
+url="https://github.com/Criperto/Quickshell-config"
+license=('GPL-3.0-or-later')
+depends=(
+${dep_lines})
+optdepends=(
+  'criperto-notes: editor de notas integrado de CripertoOS'
+  'nvidia-utils: estadísticas de GPU NVIDIA en el panel de sistema'
+)
+EOF
+
+    if [[ "$EUID" -ne 0 ]] && command -v makepkg >/dev/null 2>&1 && command -v fakeroot >/dev/null 2>&1; then
+        if (cd "$build_dir" && makepkg -f --noconfirm --nodeps >/dev/null 2>&1); then
+            local built
+            built="$(find "$build_dir" -maxdepth 1 -type f -name 'quickshell-deps-*.pkg.tar*' | head -n1 || true)"
+            if [[ -n "$built" && -f "$built" ]]; then
+                printf '%s\n' "$built"
+                return 0
+            fi
+        fi
+    fi
+
+    # Fallback puro sin makepkg/fakeroot: paquete Arch mínimo con .PKGINFO válido
+    local bdate pkg_out
+    bdate="$(date +%s)"
+    {
+        printf 'pkgname = quickshell-deps\n'
+        printf 'pkgbase = quickshell-deps\n'
+        printf 'pkgver = %s-%s\n' "$pkgver" "$pkgrel"
+        printf 'pkgdesc = Meta-paquete sincronizado con dependencias requeridas de CripertoShell\n'
+        printf 'url = https://github.com/Criperto/Quickshell-config\n'
+        printf 'builddate = %s\n' "$bdate"
+        printf 'packager = CripertoOS <https://github.com/Criperto/CripertoShell>\n'
+        printf 'size = 0\n'
+        printf 'arch = any\n'
+        printf 'license = GPL-3.0-or-later\n'
+        for d in "${deps[@]}"; do
+            printf 'depend = %s\n' "$d"
+        done
+        printf 'optdepend = criperto-notes: editor de notas integrado de CripertoOS\n'
+        printf 'optdepend = nvidia-utils: estadísticas de GPU NVIDIA en el panel de sistema\n'
+    } > "$build_dir/.PKGINFO"
+
+    if command -v bsdtar >/dev/null 2>&1; then
+        if command -v zstd >/dev/null 2>&1; then
+            pkg_out="$build_dir/quickshell-deps-${pkgver}-${pkgrel}-any.pkg.tar.zst"
+            (cd "$build_dir" && bsdtar --uid 0 --gid 0 -cf - .PKGINFO | zstd -q -T0 -o "$pkg_out") || return 1
+        else
+            pkg_out="$build_dir/quickshell-deps-${pkgver}-${pkgrel}-any.pkg.tar.gz"
+            (cd "$build_dir" && bsdtar --uid 0 --gid 0 -czf "$pkg_out" .PKGINFO) || return 1
+        fi
+    elif command -v zstd >/dev/null 2>&1; then
+        pkg_out="$build_dir/quickshell-deps-${pkgver}-${pkgrel}-any.pkg.tar.zst"
+        (cd "$build_dir" && tar --format=gnu --owner=0 --group=0 -cf - .PKGINFO | zstd -q -T0 -o "$pkg_out") || return 1
+    else
+        pkg_out="$build_dir/quickshell-deps-${pkgver}-${pkgrel}-any.pkg.tar.gz"
+        (cd "$build_dir" && tar --format=gnu --owner=0 --group=0 -czf "$pkg_out" .PKGINFO) || return 1
+    fi
+    printf '%s\n' "$pkg_out"
+}
+
+_sync_quickshell_deps_metapackage() {
+    command -v pacman >/dev/null 2>&1 || return 0
+    [[ -f "$PAQUETES_FILE" ]] || return 0
+
+    local status
+    status="$(_quickshell_deps_meta_status)"
+    if [[ "$status" == "synced" && "${REPAIR_MODE:-0}" -eq 0 ]]; then
+        log_ok "$(_m "Meta-paquete quickshell-deps sincronizado (dependencias protegidas contra limpieza de huérfanos)" "quickshell-deps meta-package synced (dependencies protected from orphan cleanup)")"
+        return 0
+    fi
+
+    local -a meta_deps=()
+    _collect_installed_meta_deps meta_deps || return 0
+    if [[ "${#meta_deps[@]}" -eq 0 ]]; then
+        return 0
+    fi
+
+    local pkgver="1.0.${#meta_deps[@]}"
+    local pkgrel
+    pkgrel="$(date +%Y%m%d%H%M)"
+
+    local build_dir pkg_file
+    build_dir="$(mktemp -d)"
+    pkg_file="$(_build_quickshell_deps_pkg_file "$build_dir" "$pkgver" "$pkgrel" "${meta_deps[@]}" || true)"
+    if [[ -z "$pkg_file" || ! -f "$pkg_file" ]]; then
+        rm -rf "$build_dir"
+        log_warn "$(_m "No se pudo generar el meta-paquete quickshell-deps" "Could not build quickshell-deps meta-package")"
+        return 0
+    fi
+
+    if _sudo pacman -U --noconfirm --asexplicit "$pkg_file" >/dev/null 2>&1; then
+        _record_system_change "INSTALLED_QUICKSHELL_DEPS" "1"
+        log_ok "$(_m "Meta-paquete quickshell-deps instalado/actualizado (${#meta_deps[@]} dependencias protegidas contra huérfanos)" "quickshell-deps meta-package installed/updated (${#meta_deps[@]} dependencies protected from orphan cleanup)")"
+    else
+        log_warn "$(_m "No se pudo instalar el meta-paquete quickshell-deps (requiere sudo/pacman libre)" "Could not install quickshell-deps meta-package (requires sudo/unlocked pacman)")"
+    fi
+    rm -rf "$build_dir"
+}
+
 phase_pkgs() {
     if [[ "$SKIP_PKGS" -eq 1 ]]; then
         log_step "$(_m "Fase 1: Paquetes (omitido por --skip-pkgs)" "Phase 1: Packages (skipped via --skip-pkgs)")"
@@ -986,7 +1161,14 @@ phase_pkgs() {
         fi
 
         _verify_critical_packages
+        _sync_quickshell_deps_metapackage
         log_ok "$(_m "Paquetes procesados" "Packages processed")"
+    fi
+
+    if [[ "$pending_total" -eq 0 && "$noctalia_conflict" -eq 0 && "${TUI_INSTALL_PKGS:-}" != "0" ]]; then
+        if [[ "$(_quickshell_deps_meta_status)" != "synced" ]]; then
+            _init_privilege_escalation && _sync_quickshell_deps_metapackage || true
+        fi
     fi
 
     _install_criperto_notes

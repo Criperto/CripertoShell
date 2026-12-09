@@ -5,6 +5,25 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     exit 1
 fi
 
+_is_valid_branch_name() {
+    local b="${1:-}"
+    [[ -n "$b" && "$b" != -* && "$b" != *..* && "$b" != *" "* && "$b" != *$'\n'* && "$b" != *$'\r'* ]] || return 1
+    if command -v git >/dev/null 2>&1; then
+        git check-ref-format --branch "$b" >/dev/null 2>&1 || return 1
+    else
+        [[ "$b" =~ ^[A-Za-z0-9._/-]+$ ]] || return 1
+    fi
+    return 0
+}
+
+_os_target_branch() {
+    printf '%s\n' "${OS_BRANCH:-$REPO_BRANCH}"
+}
+
+_os_branch_explicit() {
+    [[ -n "${OS_BRANCH:-}" || "${_REPO_BRANCH_EXPLICIT:-0}" -eq 1 ]]
+}
+
 _quickshell_target_branch() {
     printf '%s\n' "${QUICKSHELL_BRANCH:-$REPO_BRANCH}"
 }
@@ -70,8 +89,43 @@ _sync_existing_git_checkout() {
         return 0
     fi
     if [[ -n "$(git -C "$dest" status --porcelain 2>/dev/null || true)" ]]; then
-        log_warn "$(_m "$label tiene cambios locales sin commitear en $dest; se conserva tal cual (sin overwrite)." "$label has uncommitted local changes in $dest; kept as-is (no overwrite).")"
-        return 0
+        if [[ "${UPDATE_MODE:-0}" -eq 1 && "${AUTO_YES:-0}" -eq 0 && -t 0 ]]; then
+            printf "\n  ${C_YLW}[%s]${C_RST} %s (%s)\n" \
+                "$(_m "Cambios locales detectados" "Local changes detected")" "$label" "$dest"
+            git -C "$dest" status --short 2>/dev/null | head -n 15 | sed 's/^/    /'
+            printf "    k) %s\n" "$(_m "Conservar mis cambios y omitir este repo (default)" "Keep my changes and skip this repo (default)")"
+            printf "    s) %s\n" "$(_m "Guardar en git stash y actualizar/cambiar a %s" "Save to git stash and update/switch to %s" | sed "s|%s|$branch|")"
+            printf "    r) %s\n" "$(_m "Restablecer limpio desde origin/%s (respaldo ya guardado)" "Reset clean to origin/%s (backup already saved)" | sed "s|%s|$branch|")"
+            local g_ans=""
+            read -r -p "  $(_m "Opción [k/s/r] (default: k):" "Choice [k/s/r] (default: k):") " g_ans || g_ans="k"
+            case "${g_ans,,}" in
+                s|stash)
+                    if git -C "$dest" stash push -u -m "criperto-update-$(date +%Y%m%d_%H%M%S)" >/dev/null 2>&1; then
+                        log_ok "$(_m "Cambios locales guardados en git stash ($label)" "Local changes saved to git stash ($label)")"
+                    else
+                        log_warn "$(_m "No se pudo crear git stash en $dest; se omite por seguridad." "Could not create git stash in $dest; skipping for safety.")"
+                        return 0
+                    fi
+                    ;;
+                r|reset)
+                    if GIT_TERMINAL_PROMPT=0 git -C "$dest" fetch origin "$branch" 2>/dev/null \
+                        && git -C "$dest" checkout -B "$branch" FETCH_HEAD >/dev/null 2>&1 \
+                        && git -C "$dest" reset --hard FETCH_HEAD >/dev/null 2>&1; then
+                        log_ok "$(_m "$label restablecido limpio a origin/$branch" "$label reset clean to origin/$branch")"
+                    else
+                        log_warn "$(_m "No se pudo restablecer $dest a origin/$branch; se conserva estado actual." "Could not reset $dest to origin/$branch; keeping current state.")"
+                    fi
+                    return 0
+                    ;;
+                *)
+                    log_info "$(_m "$label conservado con cambios locales ($dest)" "$label kept with local changes ($dest)")"
+                    return 0
+                    ;;
+            esac
+        else
+            log_warn "$(_m "$label tiene cambios locales sin commitear en $dest; se conserva tal cual (sin overwrite)." "$label has uncommitted local changes in $dest; kept as-is (no overwrite).")"
+            return 0
+        fi
     fi
 
     local cur_branch=""
@@ -170,24 +224,40 @@ _extract_cripertoshell_only() {
         fi
     fi
 
+    # Asegurar permisos de escritura si el usuario dejó archivos solo lectura dentro de CripertoShell
+    [[ -d "$qs_root/CripertoShell" ]] && chmod -R u+w "$qs_root/CripertoShell" 2>/dev/null || true
+
     # Limpiar cualquier archivo raíz ajeno a CripertoShell (AGENTS.md, test/, LICENSE, Designs/, .git, etc.)
     (
         shopt -s dotglob nullglob
         for item in "$qs_root/"*; do
             local base
             base="$(basename "$item")"
-            [[ "$base" == "CripertoShell" ]] && continue
+            [[ "$base" == "CripertoShell" || "$base" == .CripertoShell.old.* ]] && continue
+            chmod -R u+w "$item" 2>/dev/null || true
             rm -rf "$item"
         done
     )
-    rm -rf "$qs_root/CripertoShell"
-    mv "$stage_qs/CripertoShell" "$qs_root/CripertoShell"
-    rm -rf "$stage_qs"
+
+    # Reemplazo atómico con rollback automático en caso de error de mv
+    local old_qs="$qs_root/.CripertoShell.old.$$"
+    rm -rf "$old_qs"
+    if [[ -e "$qs_root/CripertoShell" || -L "$qs_root/CripertoShell" ]]; then
+        mv "$qs_root/CripertoShell" "$old_qs"
+    fi
+    if mv "$stage_qs/CripertoShell" "$qs_root/CripertoShell"; then
+        rm -rf "$old_qs" "$stage_qs"
+    else
+        log_fail "$(_m "Error al intercambiar CripertoShell; revirtiendo versión anterior..." "Failed swapping CripertoShell; restoring previous version...")"
+        [[ -e "$old_qs" ]] && mv "$old_qs" "$qs_root/CripertoShell" || true
+        rm -rf "$stage_qs"
+        return 1
+    fi
 
     if [[ -f "$qs_root/CripertoShell/scripts/setup/post-update.sh" ]]; then
         _snapshot_path ".config/cripertoshell" "$XDG_CONFIG_HOME/cripertoshell"
         chmod +x "$qs_root/CripertoShell/scripts/setup/post-update.sh" 2>/dev/null || true
-        "$qs_root/CripertoShell/scripts/setup/post-update.sh" "$qs_root/CripertoShell" "$XDG_CONFIG_HOME/cripertoshell" >/dev/null 2>&1 || true
+        bash "$qs_root/CripertoShell/scripts/setup/post-update.sh" "$qs_root/CripertoShell" "$XDG_CONFIG_HOME/cripertoshell" >/dev/null 2>&1 || true
     fi
     return 0
 }
@@ -319,13 +389,15 @@ _write_repos_state() {
     local hypr_cache="$XDG_CACHE_HOME/criperto-repos/Hyprland-config"
 
     local os_branch os_commit qs_branch qs_commit qs_mode hypr_branch hypr_commit hypr_mode
-    if [[ "${_REPO_BRANCH_EXPLICIT:-0}" -eq 1 ]]; then
-        os_branch="$REPO_BRANCH"
+    if _os_branch_explicit; then
+        os_branch="$(_os_target_branch)"
+    elif [[ -n "${_DEPLOYED_OS_BRANCH:-}" ]]; then
+        os_branch="$_DEPLOYED_OS_BRANCH"
     else
         os_branch="$(_read_repo_branch "$SCRIPT_DIR" "BUNDLE_OS_BRANCH")"
     fi
     [[ -n "$os_branch" ]] || os_branch="${REPO_BRANCH:-main}"
-    os_commit="$(_read_repo_commit "$SCRIPT_DIR" "BUNDLE_OS_COMMIT")"
+    os_commit="${_DEPLOYED_OS_COMMIT:-$(_read_repo_commit "$SCRIPT_DIR" "BUNDLE_OS_COMMIT")}"
 
     qs_branch=""
     if _quickshell_branch_explicit; then

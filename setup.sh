@@ -17,6 +17,7 @@ HYPRLAND_REPO="${HYPRLAND_REPO:-https://github.com/Criperto/Hyprland-config.git}
 NOTES_REPO="${NOTES_REPO:-https://github.com/Criperto/notes.git}"
 OS_REPO="${OS_REPO:-https://github.com/Criperto/CripertoShell.git}"
 REPO_BRANCH="${REPO_BRANCH:-main}"
+OS_BRANCH="${OS_BRANCH:-}"
 QUICKSHELL_BRANCH="${QUICKSHELL_BRANCH:-}"
 HYPRLAND_BRANCH="${HYPRLAND_BRANCH:-}"
 _REPO_BRANCH_EXPLICIT="${_REPO_BRANCH_EXPLICIT:-0}"
@@ -41,6 +42,8 @@ AUTO_YES="${AUTO_YES:-0}"
 CHECK_ONLY="${CHECK_ONLY:-0}"
 UPDATE_MODE="${UPDATE_MODE:-0}"
 CHECK_UPDATES="${CHECK_UPDATES:-0}"
+LIST_BRANCHES="${LIST_BRANCHES:-0}"
+REPAIR_MODE="${REPAIR_MODE:-0}"
 CHECK_JSON="${CHECK_JSON:-0}"
 STARTUP_CHECK="${STARTUP_CHECK:-0}"
 PAUSE_ON_EXIT="${PAUSE_ON_EXIT:-0}"
@@ -119,7 +122,9 @@ Opciones:
       --no-caffeine   No inhibe la suspensión/apagado de pantalla durante la instalación
       --check-only    Solo verifica entorno, repos y enlaces (sin modificar archivos)
       --update        Actualiza CripertoShell, defaults/scripts de Hyprland y dotfiles opcionales
+      --repair        Fuerza reparación completa de archivos base, enlaces y meta-paquete de dependencias
       --check-updates Comprueba si hay actualizaciones remotas (usar --json para salida JSON)
+      --list-branches Lista ramas remotas disponibles en GitHub (usar --json para salida JSON)
       --rollback      Restaura el respaldo de actualización más reciente (update-backups/)
       --update-dots=MODO  Modo para OS/dots/: none | infra | all | <csv> (default: ask)
       --conflict-policy=P Política de conflictos en OS/dots/: ask | keep | new | backup-overwrite
@@ -131,9 +136,10 @@ Opciones:
       --qs-git        Compila aur/quickshell-git desde AUR
       --notes-bin     Instala criperto-notes precompilada desde GitHub Releases
       --notes-git     Clona y compila criperto-notes al final de todos los pasos
+      --os-branch=RAMA   Rama git para CripertoOS (setup.sh / dots / packages.txt)
       --qs-branch=RAMA   Rama git para Quickshell-config (omite copia local)
       --hypr-branch=RAMA Rama git para Hyprland-config (omite copia local)
-      --branch=RAMA      Rama git por defecto para ambos repos (default: main)
+      --branch=RAMA      Rama git por defecto para todos los repos (default: main)
       --skip-clone    Omite git clone/pull de Quickshell-config y Hyprland-config
       --skip-services Omite habilitación de servicios systemd (NetworkManager, bluetooth, etc.)
       --skip-rembg    Omite la configuración interactiva de rembg para el Lockscreen
@@ -169,7 +175,9 @@ Options:
       --no-caffeine   Do not inhibit system sleep/idle during installation
       --check-only    Verify environment, repos and symlinks only (no file changes)
       --update        Update CripertoShell, Hyprland defaults/scripts and optional dotfiles
+      --repair        Force full repair of core files, symlinks and dependency meta-package
       --check-updates Check for available upstream updates (--json for machine output)
+      --list-branches List available remote branches on GitHub (--json for machine output)
       --rollback      Restore the most recent update backup from update-backups/
       --update-dots=MODE  Optional OS/dots/ mode: none | infra | all | <csv> (default: ask)
       --conflict-policy=P Conflict handling for OS/dots/: ask | keep | new | backup-overwrite
@@ -181,9 +189,10 @@ Options:
       --qs-git        Build aur/quickshell-git from AUR
       --notes-bin     Install prebuilt criperto-notes from GitHub Releases
       --notes-git     Clone and compile criperto-notes at the very end of setup
+      --os-branch=BRANCH   Git branch for CripertoOS (setup.sh / dots / packages.txt)
       --qs-branch=BRANCH   Git branch for Quickshell-config (skips local bundle)
       --hypr-branch=BRANCH Git branch for Hyprland-config (skips local bundle)
-      --branch=BRANCH      Default git branch for both repos (default: main)
+      --branch=BRANCH      Default git branch for all repos (default: main)
       --skip-clone    Skip git clone/pull for Quickshell-config and Hyprland-config
       --skip-services Skip enabling systemd services (NetworkManager, bluetooth, etc.)
       --skip-rembg    Skip rembg Lockscreen setup
@@ -221,7 +230,9 @@ _parse_args() {
             --no-caffeine)      NO_CAFFEINE=1; shift ;;
             --check-only)       CHECK_ONLY=1; shift ;;
             --update)           UPDATE_MODE=1; shift ;;
+            --repair)           UPDATE_MODE=1; REPAIR_MODE=1; shift ;;
             --check-updates|--check) CHECK_UPDATES=1; shift ;;
+            --list-branches)    LIST_BRANCHES=1; shift ;;
             --json)             CHECK_JSON=1; shift ;;
             --startup)          STARTUP_CHECK=1; shift ;;
             --pause-on-exit)    PAUSE_ON_EXIT=1; shift ;;
@@ -238,6 +249,13 @@ _parse_args() {
             --qs-git)           QS_PKG_MODE="git"; shift ;;
             --notes-bin)        NOTES_PKG_MODE="bin"; shift ;;
             --notes-git)        NOTES_PKG_MODE="git"; shift ;;
+            --os-branch=*)
+                OS_BRANCH="${1#*=}"
+                [[ -n "$OS_BRANCH" ]] || { echo "$(_m "Valor vacío para" "Empty value for") ${1%%=*}" >&2; exit 1; }
+                shift ;;
+            --os-branch)
+                [[ $# -ge 2 && -n "${2:-}" ]] || { echo "$(_m "Falta valor para" "Missing value for") $1" >&2; exit 1; }
+                OS_BRANCH="$2"; shift 2 ;;
             --qs-branch=*|--quickshell-branch=*)
                 QUICKSHELL_BRANCH="${1#*=}"
                 [[ -n "$QUICKSHELL_BRANCH" ]] || { echo "$(_m "Valor vacío para" "Empty value for") ${1%%=*}" >&2; exit 1; }
@@ -323,6 +341,10 @@ fi
 main() {
     _tui_detect_lang
     _ensure_utf8_ctype
+    if [[ "$LIST_BRANCHES" -eq 1 ]]; then
+        phase_list_branches
+        exit $?
+    fi
     if [[ "$CHECK_UPDATES" -eq 1 ]]; then
         phase_check_updates
         exit $?
