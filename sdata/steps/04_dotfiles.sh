@@ -7,6 +7,22 @@ fi
 
 _BACKUP_BASELINE_DONE=0
 
+_prune_install_backups() {
+    local max_keep="${1:-3}"
+    local -a baks=()
+    while IFS= read -r d; do
+        [[ -n "$d" ]] && baks+=("$d")
+    done < <(find "$HOME" -maxdepth 1 -type d -name '.config-backup-*' 2>/dev/null | LC_ALL=C sort)
+    local total="${#baks[@]}"
+    if (( total > max_keep )); then
+        local excess=$(( total - max_keep ))
+        local i
+        for (( i = 0; i < excess; i++ )); do
+            rm -rf "${baks[$i]}" 2>/dev/null || true
+        done
+    fi
+}
+
 _create_backup_and_manifest() {
     if [[ "${_BACKUP_BASELINE_DONE:-0}" -eq 1 ]]; then
         return 0
@@ -63,6 +79,7 @@ _create_backup_and_manifest() {
         fi
     done
     if [[ "$backed_up" -eq 1 ]]; then
+        _prune_install_backups 3
         log_ok "$(_m "Respaldo preventivo guardado en $backup_dir" "Preventive backup saved to $backup_dir")"
     else
         log_ok "$(_m "Snapshot baseline registrado (sin configuraciones previas que respaldar)" "Baseline snapshot recorded (no prior configs to back up)")"

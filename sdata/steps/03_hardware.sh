@@ -367,6 +367,19 @@ _backup_and_replace_lua() {
             local bak="${dest}.bak.$(date +%Y%m%d_%H%M%S)"
             cp -a "$dest" "$bak"
             log_info "$(_m "Respaldo de $(basename "$dest") guardado en $bak" "Backup of $(basename "$dest") saved to $bak")"
+            local -a old_baks=()
+            local d
+            while IFS= read -r d; do
+                [[ -n "$d" ]] && old_baks+=("$d")
+            done < <(find "$(dirname "$dest")" -maxdepth 1 -type f -name "$(basename "$dest").bak.*" 2>/dev/null | LC_ALL=C sort)
+            local total="${#old_baks[@]}"
+            if (( total > 3 )); then
+                local excess=$(( total - 3 ))
+                local i
+                for (( i = 0; i < excess; i++ )); do
+                    rm -f "${old_baks[$i]}" 2>/dev/null || true
+                done
+            fi
         fi
     fi
     mv -f "$tmp_src" "$dest"

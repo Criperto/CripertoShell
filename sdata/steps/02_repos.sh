@@ -193,6 +193,7 @@ _deploy_local_repo_copy() {
 _extract_cripertoshell_only() {
     local src_root="$1"
     local qs_root="$2"
+    local run_post="${3:-1}"
     local src_shell=""
 
     if [[ -f "$src_root/CripertoShell/shell.qml" ]]; then
@@ -254,7 +255,7 @@ _extract_cripertoshell_only() {
         return 1
     fi
 
-    if [[ -f "$qs_root/CripertoShell/scripts/setup/post-update.sh" ]]; then
+    if [[ "$run_post" -eq 1 && -f "$qs_root/CripertoShell/scripts/setup/post-update.sh" ]]; then
         _snapshot_path ".config/cripertoshell" "$XDG_CONFIG_HOME/cripertoshell"
         chmod +x "$qs_root/CripertoShell/scripts/setup/post-update.sh" 2>/dev/null || true
         bash "$qs_root/CripertoShell/scripts/setup/post-update.sh" "$qs_root/CripertoShell" "$XDG_CONFIG_HOME/cripertoshell" >/dev/null 2>&1 || true
@@ -447,6 +448,22 @@ _write_repos_state() {
         fi
     fi
 
+    local qs_pkg_mode="" notes_pkg_mode=""
+    qs_pkg_mode="${QS_PKG_MODE:-}"
+    if [[ -z "$qs_pkg_mode" && -r "$REPOS_STATE_FILE" ]]; then
+        qs_pkg_mode="$(awk -F'=' '/^QS_PKG_MODE=/{print $2; exit}' "$REPOS_STATE_FILE" 2>/dev/null || true)"
+    fi
+    if [[ -z "$qs_pkg_mode" ]] && command -v pacman >/dev/null 2>&1 && pacman -Qq quickshell-git >/dev/null 2>&1; then
+        qs_pkg_mode="git"
+    fi
+    [[ -n "$qs_pkg_mode" ]] || qs_pkg_mode="bin"
+
+    notes_pkg_mode="${NOTES_PKG_MODE:-}"
+    if [[ -z "$notes_pkg_mode" && -r "$REPOS_STATE_FILE" ]]; then
+        notes_pkg_mode="$(awk -F'=' '/^NOTES_PKG_MODE=/{print $2; exit}' "$REPOS_STATE_FILE" 2>/dev/null || true)"
+    fi
+    [[ -n "$notes_pkg_mode" ]] || notes_pkg_mode="bin"
+
     mkdir -p "$CRIPERTO_STATE_DIR"
     cat > "$REPOS_STATE_FILE" <<EOF
 OS_REPO=$OS_REPO
@@ -456,10 +473,12 @@ QS_REPO=$QUICKSHELL_REPO
 QS_BRANCH=$qs_branch
 QS_COMMIT=$qs_commit
 QS_DEPLOY_MODE=$qs_mode
+QS_PKG_MODE=$qs_pkg_mode
 HYPR_REPO=$HYPRLAND_REPO
 HYPR_BRANCH=$hypr_branch
 HYPR_COMMIT=$hypr_commit
 HYPR_DEPLOY_MODE=$hypr_mode
+NOTES_PKG_MODE=$notes_pkg_mode
 EOF
 }
 

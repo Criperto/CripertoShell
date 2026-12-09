@@ -33,15 +33,22 @@ _upd_sanitize_branch() {
 }
 
 _upd_resolve_repo_vars() {
+    # Cargar QS_PKG_MODE / NOTES_PKG_MODE persistidos cuando corremos --check-updates / --update
+    if [[ -z "${QS_PKG_MODE:-}" ]]; then
+        QS_PKG_MODE="$(_upd_read_state_var "QS_PKG_MODE" "")"
+        if [[ -z "$QS_PKG_MODE" ]] && command -v pacman >/dev/null 2>&1 && pacman -Qq quickshell-git >/dev/null 2>&1; then
+            QS_PKG_MODE="git"
+        fi
+        [[ -n "$QS_PKG_MODE" ]] || QS_PKG_MODE="bin"
+    fi
+    if [[ -z "${NOTES_PKG_MODE:-}" ]]; then
+        NOTES_PKG_MODE="$(_upd_read_state_var "NOTES_PKG_MODE" "bin")"
+    fi
+
     UPD_OS_REPO="${OS_REPO}"
     UPD_OS_ACTIVE_BRANCH="$(_read_repo_branch "$SCRIPT_DIR" "BUNDLE_OS_BRANCH")"
     [[ -n "$UPD_OS_ACTIVE_BRANCH" ]] || UPD_OS_ACTIVE_BRANCH="$(_upd_read_state_var "OS_BRANCH" "$REPO_BRANCH")"
     UPD_OS_ACTIVE_BRANCH="$(_upd_sanitize_branch "$UPD_OS_ACTIVE_BRANCH" "main")"
-
-    UPD_OS_BRANCH="$UPD_OS_ACTIVE_BRANCH"
-    if _os_branch_explicit; then
-        UPD_OS_BRANCH="$(_upd_sanitize_branch "$(_os_target_branch)" "$UPD_OS_ACTIVE_BRANCH")"
-    fi
 
     UPD_QS_REPO="$(_upd_read_state_var "QS_REPO" "$QUICKSHELL_REPO")"
     [[ "$QUICKSHELL_REPO" != "https://github.com/Criperto/Quickshell-config.git" ]] && UPD_QS_REPO="$QUICKSHELL_REPO"
@@ -53,11 +60,6 @@ _upd_resolve_repo_vars() {
     fi
     UPD_QS_ACTIVE_BRANCH="$(_upd_sanitize_branch "$UPD_QS_ACTIVE_BRANCH" "main")"
 
-    UPD_QS_BRANCH="$UPD_QS_ACTIVE_BRANCH"
-    if _quickshell_branch_explicit; then
-        UPD_QS_BRANCH="$(_upd_sanitize_branch "$(_quickshell_target_branch)" "$UPD_QS_ACTIVE_BRANCH")"
-    fi
-
     UPD_HYPR_REPO="$(_upd_read_state_var "HYPR_REPO" "$HYPRLAND_REPO")"
     [[ "$HYPRLAND_REPO" != "https://github.com/Criperto/Hyprland-config.git" ]] && UPD_HYPR_REPO="$HYPRLAND_REPO"
     UPD_HYPR_ACTIVE_BRANCH="$(_upd_read_state_var "HYPR_BRANCH" "$REPO_BRANCH")"
@@ -67,6 +69,50 @@ _upd_resolve_repo_vars() {
         [[ -n "$live_h_b" ]] && UPD_HYPR_ACTIVE_BRANCH="$live_h_b"
     fi
     UPD_HYPR_ACTIVE_BRANCH="$(_upd_sanitize_branch "$UPD_HYPR_ACTIVE_BRANCH" "main")"
+
+    local chan=""
+    chan="$(_upd_sanitize_branch "${CHANNEL_BRANCH:-}" "")"
+    if [[ -n "${CHANNEL_BRANCH:-}" && "$chan" == "${CHANNEL_BRANCH:-}" ]] \
+        && ! _os_branch_explicit && ! _quickshell_branch_explicit && ! _hyprland_branch_explicit; then
+        # Modo canal unificado (--channel): los repos con esa rama la usan; el resto sigue en main.
+        # Solo si ninguno de los 3 repos tiene la rama, los 3 reportan branch_not_found.
+        local has_os=0 has_qs=0 has_hy=0
+        if command -v git >/dev/null 2>&1; then
+            local tdir
+            tdir="$(mktemp -d)"
+            (timeout 6 env GIT_TERMINAL_PROMPT=0 git ls-remote --heads "$UPD_OS_REPO" "$chan" 2>/dev/null | grep -q . && echo 1 > "$tdir/os" || echo 0 > "$tdir/os") &
+            local p1=$!
+            (timeout 6 env GIT_TERMINAL_PROMPT=0 git ls-remote --heads "$UPD_QS_REPO" "$chan" 2>/dev/null | grep -q . && echo 1 > "$tdir/qs" || echo 0 > "$tdir/qs") &
+            local p2=$!
+            (timeout 6 env GIT_TERMINAL_PROMPT=0 git ls-remote --heads "$UPD_HYPR_REPO" "$chan" 2>/dev/null | grep -q . && echo 1 > "$tdir/hy" || echo 0 > "$tdir/hy") &
+            local p3=$!
+            wait "$p1" "$p2" "$p3" 2>/dev/null || true
+            has_os="$(cat "$tdir/os" 2>/dev/null || echo 0)"
+            has_qs="$(cat "$tdir/qs" 2>/dev/null || echo 0)"
+            has_hy="$(cat "$tdir/hy" 2>/dev/null || echo 0)"
+            rm -rf "$tdir"
+        fi
+        if [[ "$has_os" -eq 0 && "$has_qs" -eq 0 && "$has_hy" -eq 0 ]]; then
+            UPD_OS_BRANCH="$chan"
+            UPD_QS_BRANCH="$chan"
+            UPD_HYPR_BRANCH="$chan"
+        else
+            UPD_OS_BRANCH=$([[ "$has_os" -eq 1 ]] && echo "$chan" || echo "main")
+            UPD_QS_BRANCH=$([[ "$has_qs" -eq 1 ]] && echo "$chan" || echo "main")
+            UPD_HYPR_BRANCH=$([[ "$has_hy" -eq 1 ]] && echo "$chan" || echo "main")
+        fi
+        return 0
+    fi
+
+    UPD_OS_BRANCH="$UPD_OS_ACTIVE_BRANCH"
+    if _os_branch_explicit; then
+        UPD_OS_BRANCH="$(_upd_sanitize_branch "$(_os_target_branch)" "$UPD_OS_ACTIVE_BRANCH")"
+    fi
+
+    UPD_QS_BRANCH="$UPD_QS_ACTIVE_BRANCH"
+    if _quickshell_branch_explicit; then
+        UPD_QS_BRANCH="$(_upd_sanitize_branch "$(_quickshell_target_branch)" "$UPD_QS_ACTIVE_BRANCH")"
+    fi
 
     UPD_HYPR_BRANCH="$UPD_HYPR_ACTIVE_BRANCH"
     if _hyprland_branch_explicit; then
@@ -261,9 +307,12 @@ _upd_check_local_integrity() {
     fi
 
     # Detectar binarios críticos faltantes en disco aunque pacman DB los crea instalados
+    local qs_repair_pkg="quickshell"
+    [[ "${QS_PKG_MODE:-bin}" == "git" ]] && qs_repair_pkg="aur/quickshell-git"
+
     local pair cmd pkg
     for pair in \
-        "qs:quickshell" \
+        "qs:$qs_repair_pkg" \
         "hyprctl:hyprland" \
         "matugen:matugen" \
         "git:git" \
@@ -276,9 +325,9 @@ _upd_check_local_integrity() {
         pkg="${pair#*:}"
         if ! command -v "$cmd" >/dev/null 2>&1; then
             UPD_MISSING_BINS+=("$cmd")
-            if command -v pacman >/dev/null 2>&1 && pacman -Qq "$pkg" >/dev/null 2>&1; then
+            if command -v pacman >/dev/null 2>&1 && pacman -Qq "${pkg#*/}" >/dev/null 2>&1; then
                 # Pacman cree que está instalado pero el binario desapareció: marcar para reinstalación forzada
-                UPD_REPAIR_PKGS+=("$pkg")
+                UPD_REPAIR_PKGS+=("${pkg#*/}")
             fi
         fi
     done
@@ -397,39 +446,143 @@ _upd_scan_new_packages() {
     fi
 }
 
-_upd_fetch_remote_heads_to_file() {
+_upd_github_merged_pr_shas() {
     local url="$1"
-    local out_file="$2"
-    local rc_file="$3"
-    local out=""
-    if out="$(timeout 7 env GIT_TERMINAL_PROMPT=0 git ls-remote --heads "$url" 2>/dev/null)"; then
-        printf '%s\n' "$out" | awk '{sub("^refs/heads/", "", $2); if ($2 != "") print $2}' | LC_ALL=C sort -u > "$out_file"
-        echo 0 > "$rc_file"
-    else
-        : > "$out_file"
-        echo 1 > "$rc_file"
+    command -v curl >/dev/null 2>&1 || return 0
+    local slug=""
+    if [[ "$url" =~ github\.com[:/]([^/]+/[^/.]+)(\.git)?$ ]]; then
+        slug="${BASH_REMATCH[1]}"
+    fi
+    [[ -n "$slug" ]] || return 0
+
+    local api_json=""
+    api_json="$(curl -fsSL --connect-timeout 2 --max-time 4 \
+        "https://api.github.com/repos/${slug}/pulls?state=closed&per_page=25" 2>/dev/null || true)"
+    [[ -n "$api_json" ]] || return 0
+
+    if command -v jq >/dev/null 2>&1; then
+        jq -r '.[]? | select(.merged_at != null) | .head.sha // empty' <<<"$api_json" 2>/dev/null || true
     fi
 }
 
-_upd_prioritize_main_branch() {
-    local -n _arr_ref="$1"
-    local file="$2"
-    _arr_ref=()
-    local has_main=0 line
-    local -a rest=()
-    while IFS= read -r line; do
-        [[ -n "$line" ]] || continue
-        if [[ "$line" == "main" ]]; then
-            has_main=1
-        else
-            rest+=("$line")
+# _upd_fetch_repo_active_branches <key> <url> <out_lines_file> <rc_file>
+# Devuelve solo "main" + ramas activas NO mergeadas y recientes (ordenadas por último commit descendente),
+# filtrando ramas ya integradas por merge/squash y ramas obsoletas (>30 días sin actividad previas a main).
+_upd_fetch_repo_active_branches() {
+    local key="$1"
+    local url="$2"
+    local out_file="$3"
+    local rc_file="$4"
+
+    local meta_root="$XDG_CACHE_HOME/criperto-repos/.branches-meta"
+    local meta_dir="$meta_root/${key}.git"
+    mkdir -p "$meta_root"
+
+    local synced=0
+    if [[ -d "$meta_dir/objects" ]]; then
+        local cur_url=""
+        cur_url="$(git -C "$meta_dir" config --get remote.origin.url 2>/dev/null || true)"
+        if [[ "$cur_url" == "$url" ]]; then
+            if timeout 8 env GIT_TERMINAL_PROMPT=0 git -C "$meta_dir" fetch --quiet --prune origin '+refs/heads/*:refs/heads/*' 2>/dev/null; then
+                synced=1
+            fi
         fi
-    done < "$file"
-    [[ "$has_main" -eq 1 ]] && _arr_ref+=("main")
-    local b
-    for b in "${rest[@]:-}"; do
+    fi
+
+    if [[ "$synced" -eq 0 ]]; then
+        rm -rf "$meta_dir"
+        if timeout 10 env GIT_TERMINAL_PROMPT=0 git clone --bare --quiet --filter=tree:0 "$url" "$meta_dir" 2>/dev/null; then
+            synced=1
+        fi
+    fi
+
+    if [[ "$synced" -eq 0 && ! -d "$meta_dir/objects" ]]; then
+        printf 'main\t0\n' > "$out_file"
+        echo 1 > "$rc_file"
+        return 0
+    fi
+
+    local base_ref="refs/heads/main"
+    if ! git -C "$meta_dir" show-ref --verify --quiet "$base_ref"; then
+        base_ref="refs/heads/master"
+    fi
+
+    local main_unix=0
+    if git -C "$meta_dir" show-ref --verify --quiet "$base_ref"; then
+        main_unix="$(git -C "$meta_dir" log -1 --format='%ct' "$base_ref" 2>/dev/null || echo 0)"
+        [[ "$main_unix" =~ ^[0-9]+$ ]] || main_unix=0
+        printf '%s\t%s\n' "${base_ref#refs/heads/}" "$main_unix" > "$out_file"
+    else
+        printf 'main\t0\n' > "$out_file"
+        echo $([[ "$synced" -eq 1 ]] && echo 0 || echo 1) > "$rc_file"
+        return 0
+    fi
+
+    local merged_shas=""
+    merged_shas="$(_upd_github_merged_pr_shas "$url" || true)"
+
+    local now_unix stale_cutoff
+    now_unix="$(date +%s 2>/dev/null || echo "$main_unix")"
+    stale_cutoff=$(( now_unix - 30 * 86400 ))
+
+    local line bname bsha bunix
+    while IFS=$'\t' read -r bname bsha bunix; do
+        [[ -n "$bname" ]] || continue
+        [[ "$bname" == "main" || "$bname" == "master" ]] && continue
+        [[ "$bunix" =~ ^[0-9]+$ ]] || bunix=0
+
+        # Ocultar ramas cuyo HEAD coincide con una PR recién squash-mergeada
+        if [[ -n "$merged_shas" && -n "$bsha" ]] && grep -Fxq "$bsha" <<<"$merged_shas"; then
+            continue
+        fi
+
+        # Ocultar ramas obsoletas (>30 días sin commits y previas al último commit de main)
+        if (( bunix < stale_cutoff && bunix < main_unix )); then
+            continue
+        fi
+
+        printf '%s\t%s\n' "$bname" "$bunix" >> "$out_file"
+    done < <(git -C "$meta_dir" for-each-ref --no-merged="$base_ref" --sort=-committerdate refs/heads \
+        --format='%(refname:short)%09%(objectname)%09%(committerdate:unix)' 2>/dev/null || true)
+
+    echo $([[ "$synced" -eq 1 ]] && echo 0 || echo 1) > "$rc_file"
+}
+
+_upd_prioritize_main_branches() {
+    local -n _arr_ref="$1"
+    shift
+    _arr_ref=()
+
+    local combined
+    combined="$(mktemp)"
+    cat "$@" > "$combined" 2>/dev/null || true
+
+    local has_main=0 b ts
+    local -A seen=()
+    local -a sorted_rest=()
+
+    if awk -F'\t' '$1 == "main" { found=1; exit } END { exit !found }' "$combined" 2>/dev/null; then
+        has_main=1
+        _arr_ref+=("main")
+        seen["main"]=1
+    fi
+
+    while IFS=$'\t' read -r ts b; do
+        [[ -n "$b" ]] || continue
+        if [[ -n "${seen[$b]:-}" ]]; then
+            continue
+        fi
+        seen["$b"]=1
+        sorted_rest+=("$b")
+    done < <(awk -F'\t' 'NF >= 1 && $1 != "" { t = ($2 + 0); if (t > best[$1]) best[$1] = t } END { for (k in best) printf "%d\t%s\n", best[k], k }' "$combined" \
+        | LC_ALL=C sort -t$'\t' -k1,1nr -k2,2)
+
+    rm -f "$combined"
+    for b in "${sorted_rest[@]:-}"; do
         [[ -n "$b" ]] && _arr_ref+=("$b")
     done
+    [[ "$has_main" -eq 0 && "${#_arr_ref[@]}" -eq 0 ]] && _arr_ref+=("main")
+    return 0
 }
 
 phase_list_branches() {
@@ -445,11 +598,11 @@ phase_list_branches() {
 
     local tmp_dir
     tmp_dir="$(mktemp -d)"
-    _upd_fetch_remote_heads_to_file "$UPD_OS_REPO" "$tmp_dir/os.txt" "$tmp_dir/os.rc" &
+    _upd_fetch_repo_active_branches "os" "$UPD_OS_REPO" "$tmp_dir/os.tsv" "$tmp_dir/os.rc" &
     local p1=$!
-    _upd_fetch_remote_heads_to_file "$UPD_QS_REPO" "$tmp_dir/qs.txt" "$tmp_dir/qs.rc" &
+    _upd_fetch_repo_active_branches "qs" "$UPD_QS_REPO" "$tmp_dir/qs.tsv" "$tmp_dir/qs.rc" &
     local p2=$!
-    _upd_fetch_remote_heads_to_file "$UPD_HYPR_REPO" "$tmp_dir/hypr.txt" "$tmp_dir/hypr.rc" &
+    _upd_fetch_repo_active_branches "hypr" "$UPD_HYPR_REPO" "$tmp_dir/hypr.tsv" "$tmp_dir/hypr.rc" &
     local p3=$!
     wait "$p1" "$p2" "$p3" 2>/dev/null || true
 
@@ -460,12 +613,10 @@ phase_list_branches() {
     [[ "$rc_os" -ne 0 && "$rc_qs" -ne 0 && "$rc_hy" -ne 0 ]] && offline=1
 
     local -a br_os=() br_qs=() br_hy=() br_common=()
-    _upd_prioritize_main_branch br_os "$tmp_dir/os.txt"
-    _upd_prioritize_main_branch br_qs "$tmp_dir/qs.txt"
-    _upd_prioritize_main_branch br_hy "$tmp_dir/hypr.txt"
-
-    cat "$tmp_dir/os.txt" "$tmp_dir/qs.txt" "$tmp_dir/hypr.txt" | LC_ALL=C sort -u > "$tmp_dir/all.txt"
-    _upd_prioritize_main_branch br_common "$tmp_dir/all.txt"
+    _upd_prioritize_main_branches br_os "$tmp_dir/os.tsv"
+    _upd_prioritize_main_branches br_qs "$tmp_dir/qs.tsv"
+    _upd_prioritize_main_branches br_hy "$tmp_dir/hypr.tsv"
+    _upd_prioritize_main_branches br_common "$tmp_dir/os.tsv" "$tmp_dir/qs.tsv" "$tmp_dir/hypr.tsv"
     rm -rf "$tmp_dir"
 
     if [[ "$CHECK_JSON" -eq 1 ]]; then
@@ -478,7 +629,7 @@ phase_list_branches() {
         return 0
     fi
 
-    log_step "$(_m "Ramas remotas disponibles" "Available remote branches")"
+    log_step "$(_m "Ramas activas recientes disponibles" "Recent active branches available")"
     printf "  CripertoOS:    %s\n" "${br_os[*]:-—}"
     printf "  CripertoShell: %s\n" "${br_qs[*]:-—}"
     printf "  Hyprland:      %s\n" "${br_hy[*]:-—}"
@@ -530,8 +681,19 @@ phase_check_updates() {
     local has_updates="false"
     [[ "$total_updates" -gt 0 ]] && has_updates="true"
 
-    local checked_at
+    local checked_at latest_bak="" has_rollback="false" last_backup_at=""
     checked_at="$(date -Iseconds 2>/dev/null || date)"
+    if [[ -d "$UPDATE_BACKUPS_DIR" ]]; then
+        latest_bak="$(find "$UPDATE_BACKUPS_DIR" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | LC_ALL=C sort | tail -n1 || true)"
+        if [[ -n "$latest_bak" && -d "$latest_bak" ]]; then
+            if [[ ! -d "$XDG_CONFIG_HOME/quickshell/.git" && -d "$latest_bak/quickshell/CripertoShell" ]] \
+                || [[ ! -d "$XDG_CONFIG_HOME/hypr/.git" && -d "$latest_bak/hypr" ]] \
+                || [[ -d "$latest_bak/dots" ]]; then
+                has_rollback="true"
+                last_backup_at="$(basename "$latest_bak")"
+            fi
+        fi
+    fi
 
     if [[ "$CHECK_JSON" -eq 1 ]]; then
         local json_dots json_pac json_aur json_broken json_lua json_bins
@@ -547,6 +709,8 @@ phase_check_updates() {
         printf '"hasUpdates":%s,' "$has_updates"
         printf '"totalUpdatesCount":%d,' "$total_updates"
         printf '"checkedAt":"%s",' "$(_upd_json_escape "$checked_at")"
+        printf '"hasRollback":%s,' "$has_rollback"
+        printf '"lastBackupAt":"%s",' "$(_upd_json_escape "$last_backup_at")"
         printf '"offline":%s,' "$([[ "$any_offline" -eq 1 ]] && echo true || echo false)"
         printf '"os":{"branch":"%s","activeBranch":"%s","localCommit":"%s","remoteCommit":"%s","behind":%d,"status":"%s"},' \
             "$(_upd_json_escape "$UPD_OS_BRANCH")" "$(_upd_json_escape "$UPD_OS_ACTIVE_BRANCH")" "$(_upd_json_escape "$os_loc")" "$(_upd_json_escape "$os_rem")" "$os_beh" "$os_st"
@@ -1077,27 +1241,42 @@ phase_update() {
                 need_os_fetch=1
             fi
             if [[ "$need_os_fetch" -eq 1 ]]; then
-                if _upd_fetch_mirror_repo "$UPD_OS_REPO" "$UPD_OS_BRANCH" "$os_cache" "CripertoOS"; then
+                # Clonar primero en staging separado para no pisar $os_cache si es nuestro propio $SCRIPT_DIR en ejecución
+                local os_stage="${os_cache}.stage.$$"
+                local os_old="${os_cache}.old.$$"
+                rm -rf "$os_stage" "$os_old"
+                if _upd_fetch_mirror_repo "$UPD_OS_REPO" "$UPD_OS_BRANCH" "$os_stage" "CripertoOS" && [[ -f "$os_stage/setup.sh" ]]; then
                     mkdir -p "$CRIPERTO_STATE_DIR"
-                    printf '%s\n' "$os_cache" > "$CRIPERTO_STATE_DIR/installer-dir"
-                    log_ok "$(_m "CripertoOS actualizado a rama $UPD_OS_BRANCH; relanzando..." "CripertoOS updated to branch $UPD_OS_BRANCH; restarting...")"
-                    exec bash "$os_cache/setup.sh" "${_ORIG_ARGS[@]}" --skip-os-self-update
+                    [[ -e "$os_cache" ]] && mv "$os_cache" "$os_old" 2>/dev/null || true
+                    if mv "$os_stage" "$os_cache"; then
+                        rm -rf "$os_old" 2>/dev/null || true
+                        printf '%s\n' "$os_cache" > "$CRIPERTO_STATE_DIR/installer-dir"
+                        log_ok "$(_m "CripertoOS actualizado a rama $UPD_OS_BRANCH; relanzando..." "CripertoOS updated to branch $UPD_OS_BRANCH; restarting...")"
+                        exec bash "$os_cache/setup.sh" "${_ORIG_ARGS[@]}" --skip-os-self-update
+                    else
+                        [[ -e "$os_old" ]] && mv "$os_old" "$os_cache" 2>/dev/null || true
+                        rm -rf "$os_stage" 2>/dev/null || true
+                    fi
+                else
+                    rm -rf "$os_stage" 2>/dev/null || true
                 fi
             fi
         fi
     fi
 
-    # Paso 1: respaldo incremental antes de aplicar cambios
+    # Paso 1: respaldo incremental antes de aplicar cambios (incluye snapshot de estado)
     local bak_ts bak_dir
     bak_ts="$(date +%Y%m%d_%H%M%S)"
     bak_dir="$UPDATE_BACKUPS_DIR/$bak_ts"
-    mkdir -p "$bak_dir"
+    mkdir -p "$bak_dir/state"
+    [[ -f "$REPOS_STATE_FILE" ]] && cp -a "$REPOS_STATE_FILE" "$bak_dir/state/repos-state.env" 2>/dev/null || true
+    [[ -f "$HYPR_TRACKED_FILE" ]] && cp -a "$HYPR_TRACKED_FILE" "$bak_dir/state/hypr-tracked.manifest" 2>/dev/null || true
 
     # Paso 2: CripertoShell (~/.config/quickshell) manteniendo ~/.config/cripertoshell/*.conf
     log_step "$(_m "Paso 1/4: Actualizando CripertoShell ($UPD_QS_BRANCH — conserva ~/.config/cripertoshell/*.conf)" "Step 1/4: Updating CripertoShell ($UPD_QS_BRANCH — preserves ~/.config/cripertoshell/*.conf)")"
     local qs_root="$XDG_CONFIG_HOME/quickshell"
     local qs_dir="$qs_root/CripertoShell"
-    if [[ -d "$qs_dir" ]]; then
+    if [[ ! -d "$qs_root/.git" && -d "$qs_dir" ]]; then
         mkdir -p "$bak_dir/quickshell"
         cp -a "$qs_dir" "$bak_dir/quickshell/CripertoShell" 2>/dev/null || true
     fi
@@ -1109,10 +1288,10 @@ phase_update() {
         local qs_local_fallback=""
         qs_local_fallback="$(_find_local_repo_fallback "quickshell" 2>/dev/null || true)"
         if _upd_fetch_mirror_repo "$UPD_QS_REPO" "$UPD_QS_BRANCH" "$qs_cache" "Quickshell-config"; then
-            _extract_cripertoshell_only "$qs_cache" "$qs_root"
+            _extract_cripertoshell_only "$qs_cache" "$qs_root" 0
             _DEPLOYED_QS_COMMIT="$(_read_repo_commit "$qs_cache")"
             log_ok "$(_m "CripertoShell actualizado desde $UPD_QS_BRANCH" "CripertoShell updated from $UPD_QS_BRANCH")"
-        elif [[ -n "$qs_local_fallback" ]] && _extract_cripertoshell_only "$qs_local_fallback" "$qs_root"; then
+        elif [[ -n "$qs_local_fallback" ]] && _extract_cripertoshell_only "$qs_local_fallback" "$qs_root" 0; then
             _DEPLOYED_QS_COMMIT="$(_read_repo_commit "$qs_local_fallback" "BUNDLE_QS_COMMIT")"
             log_ok "$(_m "CripertoShell actualizado desde origen local ($qs_local_fallback)" "CripertoShell updated from local source ($qs_local_fallback)")"
         else
@@ -1122,8 +1301,10 @@ phase_update() {
 
     mkdir -p "$XDG_CONFIG_HOME/cripertoshell"
     if [[ -f "$qs_dir/scripts/setup/post-update.sh" ]]; then
+        _snapshot_path ".config/cripertoshell" "$XDG_CONFIG_HOME/cripertoshell"
         chmod +x "$qs_dir/scripts/setup/post-update.sh" 2>/dev/null || true
-        bash "$qs_dir/scripts/setup/post-update.sh" --refresh-themes "$qs_dir" "$XDG_CONFIG_HOME/cripertoshell" >/dev/null || true
+        log_info "$(_m "Sincronizando enlaces, temas y qs-helper (post-update)..." "Syncing symlinks, themes & qs-helper (post-update)...")"
+        bash "$qs_dir/scripts/setup/post-update.sh" --refresh-themes "$qs_dir" "$XDG_CONFIG_HOME/cripertoshell" || true
     fi
 
     # Paso 3: Hyprland (defaults/, conf/, hyprland.lua + sobrescritura de scripts/; conserva local/*.local.lua)
@@ -1229,9 +1410,27 @@ phase_update_rollback() {
         log_ok "$(_m "Restaurados dotfiles modificados desde $latest" "Restored modified dotfiles from $latest")"
     fi
 
+    if [[ -f "$latest/state/repos-state.env" ]]; then
+        mkdir -p "$CRIPERTO_STATE_DIR"
+        cp -a "$latest/state/repos-state.env" "$REPOS_STATE_FILE" 2>/dev/null || true
+    fi
+    if [[ -f "$latest/state/hypr-tracked.manifest" ]]; then
+        mkdir -p "$CRIPERTO_STATE_DIR"
+        cp -a "$latest/state/hypr-tracked.manifest" "$HYPR_TRACKED_FILE" 2>/dev/null || true
+    fi
+
     _fix_symlinks
     if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] && command -v hyprctl >/dev/null 2>&1; then
         hyprctl reload >/dev/null 2>&1 || true
+    fi
+    local qs_dir="$XDG_CONFIG_HOME/quickshell/CripertoShell"
+    if [[ -f "$qs_dir/scripts/cli/qs-reload" ]] && command -v qs >/dev/null 2>&1 && qs -c CripertoShell ipc show >/dev/null 2>&1; then
+        local lock_st
+        lock_st="$(qs -c CripertoShell ipc call lockscreen isLocked 2>/dev/null || true)"
+        if [[ "$lock_st" != *"true"* ]]; then
+            chmod +x "$qs_dir/scripts/cli/qs-reload" 2>/dev/null || true
+            bash "$qs_dir/scripts/cli/qs-reload" || true
+        fi
     fi
     log_ok "$(_m "Rollback completado ($latest)" "Rollback completed ($latest)")"
 }

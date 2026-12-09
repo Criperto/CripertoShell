@@ -17,6 +17,7 @@ HYPRLAND_REPO="${HYPRLAND_REPO:-https://github.com/Criperto/Hyprland-config.git}
 NOTES_REPO="${NOTES_REPO:-https://github.com/Criperto/notes.git}"
 OS_REPO="${OS_REPO:-https://github.com/Criperto/CripertoShell.git}"
 REPO_BRANCH="${REPO_BRANCH:-main}"
+CHANNEL_BRANCH="${CHANNEL_BRANCH:-}"
 OS_BRANCH="${OS_BRANCH:-}"
 QUICKSHELL_BRANCH="${QUICKSHELL_BRANCH:-}"
 HYPRLAND_BRANCH="${HYPRLAND_BRANCH:-}"
@@ -139,6 +140,7 @@ Opciones:
       --os-branch=RAMA   Rama git para CripertoOS (setup.sh / dots / packages.txt)
       --qs-branch=RAMA   Rama git para Quickshell-config (omite copia local)
       --hypr-branch=RAMA Rama git para Hyprland-config (omite copia local)
+      --channel=RAMA     Canal unificado para betas (usa main si un repo no tiene esa rama)
       --branch=RAMA      Rama git por defecto para todos los repos (default: main)
       --skip-clone    Omite git clone/pull de Quickshell-config y Hyprland-config
       --skip-services Omite habilitación de servicios systemd (NetworkManager, bluetooth, etc.)
@@ -192,6 +194,7 @@ Options:
       --os-branch=BRANCH   Git branch for CripertoOS (setup.sh / dots / packages.txt)
       --qs-branch=BRANCH   Git branch for Quickshell-config (skips local bundle)
       --hypr-branch=BRANCH Git branch for Hyprland-config (skips local bundle)
+      --channel=BRANCH     Unified channel branch (falls back to main if absent in a repo)
       --branch=BRANCH      Default git branch for all repos (default: main)
       --skip-clone    Skip git clone/pull for Quickshell-config and Hyprland-config
       --skip-services Skip enabling systemd services (NetworkManager, bluetooth, etc.)
@@ -249,6 +252,13 @@ _parse_args() {
             --qs-git)           QS_PKG_MODE="git"; shift ;;
             --notes-bin)        NOTES_PKG_MODE="bin"; shift ;;
             --notes-git)        NOTES_PKG_MODE="git"; shift ;;
+            --channel=*)
+                CHANNEL_BRANCH="${1#*=}"
+                [[ -n "$CHANNEL_BRANCH" ]] || { echo "$(_m "Valor vacío para" "Empty value for") --channel" >&2; exit 1; }
+                shift ;;
+            --channel)
+                [[ $# -ge 2 && -n "${2:-}" ]] || { echo "$(_m "Falta valor para" "Missing value for") $1" >&2; exit 1; }
+                CHANNEL_BRANCH="$2"; shift 2 ;;
             --os-branch=*)
                 OS_BRANCH="${1#*=}"
                 [[ -n "$OS_BRANCH" ]] || { echo "$(_m "Valor vacío para" "Empty value for") ${1%%=*}" >&2; exit 1; }

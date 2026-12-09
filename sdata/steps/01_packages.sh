@@ -778,6 +778,36 @@ _collect_declared_packages() {
     ' "$PAQUETES_FILE")
 }
 
+_is_xdg_replaceable_default_pkg() {
+    case "${1:-}" in
+        nautilus|kitty|xdg-desktop-portal-gtk) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+_is_xdg_slot_satisfied() {
+    local pkg="${1:-}"
+    local alt
+    case "$pkg" in
+        nautilus)
+            for alt in nautilus dolphin thunar pcmanfm pcmanfm-qt nemo yazi lf ranger; do
+                pacman -Qq "$alt" >/dev/null 2>&1 && return 0
+            done
+            ;;
+        kitty)
+            for alt in kitty foot wezterm alacritty ghostty; do
+                pacman -Qq "$alt" >/dev/null 2>&1 && return 0
+            done
+            ;;
+        xdg-desktop-portal-gtk)
+            for alt in xdg-desktop-portal-gtk xdg-desktop-portal-kde xdg-desktop-portal-termfilechooser; do
+                pacman -Qq "$alt" >/dev/null 2>&1 && return 0
+            done
+            ;;
+    esac
+    return 1
+}
+
 _classify_missing_packages() {
     local qs_spec="${1:-quickshell}"
     local -n _out_all="$2"
@@ -799,6 +829,11 @@ _classify_missing_packages() {
             fi
         elif [[ "$pkg" == "aur/quickshell-git" ]]; then
             if command -v qs >/dev/null 2>&1 && pacman -Qq quickshell-git >/dev/null 2>&1; then
+                installed_flag=1
+            fi
+        elif _is_xdg_replaceable_default_pkg "${pkg#*/}"; then
+            # Si el usuario eligió otra app en Welcome/XDG (dolphin, ghostty, portal kde, etc.), no reinstalar el default
+            if _is_xdg_slot_satisfied "${pkg#*/}"; then
                 installed_flag=1
             fi
         else
@@ -829,6 +864,11 @@ _collect_installed_meta_deps() {
     for tok in "${declared[@]}"; do
         dep="${tok#*/}"
         [[ -n "$dep" && "$dep" != "paru" ]] || continue
+        # Las apps reemplazables por XDG / Welcome (nautilus, kitty, xdg-desktop-portal-gtk) van en optdepends
+        # para no bloquear al usuario si elige dolphin/ghostty/portal-kde y desinstala el default.
+        if _is_xdg_replaceable_default_pkg "$dep"; then
+            continue
+        fi
         if [[ "$dep" == "quickshell" || "$dep" == "quickshell-git" ]]; then
             if pacman -T "quickshell" >/dev/null 2>&1; then
                 raw_deps+=("quickshell")
@@ -890,13 +930,16 @@ _build_quickshell_deps_pkg_file() {
 pkgname=quickshell-deps
 pkgver=${pkgver}
 pkgrel=${pkgrel}
-pkgdesc="Meta-paquete sincronizado con dependencias requeridas de CripertoShell (evita borrado por huérfanos)"
+pkgdesc="Meta-paquete núcleo sincronizado con dependencias requeridas de CripertoShell (evita borrado por huérfanos sin bloquear apps XDG/Welcome)"
 arch=('any')
 url="https://github.com/Criperto/Quickshell-config"
 license=('GPL-3.0-or-later')
 depends=(
 ${dep_lines})
 optdepends=(
+  'nautilus: explorador de archivos por defecto (reemplazable vía Welcome)'
+  'kitty: terminal por defecto (reemplazable vía Welcome)'
+  'xdg-desktop-portal-gtk: portal XDG GTK (reemplazable por -kde o -termfilechooser)'
   'criperto-notes: editor de notas integrado de CripertoOS'
   'nvidia-utils: estadísticas de GPU NVIDIA en el panel de sistema'
 )
@@ -930,6 +973,9 @@ EOF
         for d in "${deps[@]}"; do
             printf 'depend = %s\n' "$d"
         done
+        printf 'optdepend = nautilus: explorador de archivos por defecto (reemplazable vía Welcome)\n'
+        printf 'optdepend = kitty: terminal por defecto (reemplazable vía Welcome)\n'
+        printf 'optdepend = xdg-desktop-portal-gtk: portal XDG GTK (reemplazable por -kde o -termfilechooser)\n'
         printf 'optdepend = criperto-notes: editor de notas integrado de CripertoOS\n'
         printf 'optdepend = nvidia-utils: estadísticas de GPU NVIDIA en el panel de sistema\n'
     } > "$build_dir/.PKGINFO"
