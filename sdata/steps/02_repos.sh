@@ -193,7 +193,7 @@ _deploy_local_repo_copy() {
 _extract_cripertoshell_only() {
     local src_root="$1"
     local qs_root="$2"
-    local run_post="${3:-1}"
+    local run_post="${3:-0}"
     local src_shell=""
 
     if [[ -f "$src_root/CripertoShell/shell.qml" ]]; then
@@ -280,7 +280,7 @@ _deploy_quickshell_clean() {
     _snapshot_path ".config/quickshell" "$dest"
 
     if [[ "$SKIP_CLONE" -eq 1 ]]; then
-        if [[ -n "$local_fallback" ]] && _extract_cripertoshell_only "$local_fallback" "$dest"; then
+        if [[ -n "$local_fallback" ]] && _extract_cripertoshell_only "$local_fallback" "$dest" 0; then
             _DEPLOYED_QS_COMMIT="$(_read_repo_commit "$local_fallback" "BUNDLE_QS_COMMIT")"
             _DEPLOYED_QS_BRANCH="$(_read_repo_branch "$local_fallback" "BUNDLE_QS_BRANCH")"
             log_ok "$(_m "CripertoShell instalado limpio desde copia local ($local_fallback)" "CripertoShell installed cleanly from local copy ($local_fallback)")"
@@ -294,7 +294,7 @@ _deploy_quickshell_clean() {
     fi
 
     # Chequear silenciosamente si ya está en local primero (si no se forzó otra rama)
-    if [[ "$explicit" -eq 0 && -n "$local_fallback" ]] && _extract_cripertoshell_only "$local_fallback" "$dest"; then
+    if [[ "$explicit" -eq 0 && -n "$local_fallback" ]] && _extract_cripertoshell_only "$local_fallback" "$dest" 0; then
         _DEPLOYED_QS_COMMIT="$(_read_repo_commit "$local_fallback" "BUNDLE_QS_COMMIT")"
         _DEPLOYED_QS_BRANCH="$(_read_repo_branch "$local_fallback" "BUNDLE_QS_BRANCH")"
         log_ok "$(_m "CripertoShell desplegado limpio desde copia local ($local_fallback)" "CripertoShell cleanly deployed from local copy ($local_fallback)")"
@@ -325,14 +325,14 @@ _deploy_quickshell_clean() {
         fi
     fi
 
-    if [[ "$fetched" -eq 1 ]] && _extract_cripertoshell_only "$repo_cache" "$dest"; then
+    if [[ "$fetched" -eq 1 ]] && _extract_cripertoshell_only "$repo_cache" "$dest" 0; then
         _DEPLOYED_QS_COMMIT="$(_read_repo_commit "$repo_cache")"
         _DEPLOYED_QS_BRANCH="$branch"
         log_ok "$(_m "CripertoShell desplegado limpio en $dest/CripertoShell (rama: $branch)" "CripertoShell cleanly deployed to $dest/CripertoShell (branch: $branch)")"
         return 0
     fi
 
-    if [[ "$explicit" -eq 0 && -n "$local_fallback" ]] && _extract_cripertoshell_only "$local_fallback" "$dest"; then
+    if [[ "$explicit" -eq 0 && -n "$local_fallback" ]] && _extract_cripertoshell_only "$local_fallback" "$dest" 0; then
         _DEPLOYED_QS_COMMIT="$(_read_repo_commit "$local_fallback" "BUNDLE_QS_COMMIT")"
         _DEPLOYED_QS_BRANCH="$(_read_repo_branch "$local_fallback" "BUNDLE_QS_BRANCH")"
         log_ok "$(_m "CripertoShell desplegado limpio desde paquete local ($local_fallback)" "CripertoShell cleanly deployed from local bundle ($local_fallback)")"

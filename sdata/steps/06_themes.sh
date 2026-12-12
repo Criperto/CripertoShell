@@ -41,6 +41,7 @@ phase_themes() {
             find "$dir" -type f \( -name '*.sh' -o -path '*/cli/*' \) -exec chmod +x {} +
         fi
     done
+    [[ -f "$qs_dir/modules/polkit/asksudo" ]] && chmod +x "$qs_dir/modules/polkit/asksudo" 2>/dev/null || true
 
     simulate_background_cache
 
@@ -64,8 +65,11 @@ phase_themes() {
         gsettings set org.gnome.desktop.interface monospace-font-name "Google Sans Code 12" 2>/dev/null || true
     fi
 
-    if command -v kvantummanager >/dev/null 2>&1; then
-        kvantummanager --set pywal >/dev/null 2>&1 || true
+    _set_kvantum_theme_safe "pywal"
+
+    if [[ -f "$qs_dir/scripts/setup/post-update.sh" ]]; then
+        chmod +x "$qs_dir/scripts/setup/post-update.sh" 2>/dev/null || true
+        bash "$qs_dir/scripts/setup/post-update.sh" --skip-helper-build "$qs_dir" "$XDG_CONFIG_HOME/cripertoshell" >/dev/null 2>&1 || true
     fi
 }
 

@@ -305,8 +305,33 @@ if command -v gsettings >/dev/null 2>&1 && [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}"
     gsettings set org.gnome.desktop.interface monospace-font-name "Google Sans Code 12" 2>/dev/null || true
 fi
 
-if command -v kvantummanager >/dev/null 2>&1; then
-    kvantummanager --set pywal >/dev/null 2>&1 || true
+_kv_dir="$XDG_CONFIG_HOME/Kvantum"
+_kv_conf="$_kv_dir/kvantum.kvconfig"
+if [[ -s "$_kv_dir/pywal/pywal.kvconfig" && -s "$_kv_dir/pywal/pywal.svg" ]] && command -v kvantummanager >/dev/null 2>&1; then
+    QT_QPA_PLATFORM=offscreen timeout 3 kvantummanager --set pywal </dev/null >/dev/null 2>&1 || true
+else
+    mkdir -p "$_kv_dir"
+    _kv_tmp="$(mktemp)"
+    if [[ -f "$_kv_conf" ]]; then
+        awk '
+            /^\[/ {
+                if (in_gen && !done_th) { print "theme=pywal"; done_th = 1 }
+                sec = $0; gsub(/[[:space:]]/, "", sec)
+                in_gen = (sec == "[General]")
+                if (in_gen) seen_gen = 1
+            }
+            in_gen && /^[[:space:]]*theme[[:space:]]*=/ {
+                print "theme=pywal"; done_th = 1; next
+            }
+            { print }
+            END {
+                if (in_gen && !done_th) print "theme=pywal"
+                else if (!seen_gen) { print "[General]\ntheme=pywal" }
+            }
+        ' "$_kv_conf" > "$_kv_tmp" && mv -f "$_kv_tmp" "$_kv_conf" || rm -f "$_kv_tmp"
+    else
+        printf '[General]\ntheme=pywal\n' > "$_kv_tmp" && mv -f "$_kv_tmp" "$_kv_conf" || rm -f "$_kv_tmp"
+    fi
 fi
 
 if [[ "$generated_wal" -eq 1 && -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] && command -v hyprctl >/dev/null 2>&1; then
