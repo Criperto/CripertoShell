@@ -92,6 +92,9 @@ _configure_systemd_services() {
     done
 
     _configure_user_audio_services
+    if systemctl --user is-active --quiet xdg-desktop-portal-hyprland.service 2>/dev/null; then
+        systemctl --user try-restart xdg-desktop-portal-hyprland.service >/dev/null 2>&1 || true
+    fi
 }
 
 phase_post() {

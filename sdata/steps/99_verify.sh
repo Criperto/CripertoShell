@@ -77,6 +77,18 @@ phase_verify() {
         log_warn "$(_m "qs-helper no ejecutable en ~/.local/bin/qs-helper" "qs-helper not executable at ~/.local/bin/qs-helper")"
     fi
 
+    if [[ -x "$HOME/.local/bin/qs-share-picker" || -x "$SYS_LOCAL_BIN/qs-share-picker" ]]; then
+        log_ok "$(_m "qs-share-picker ejecutable en PATH" "qs-share-picker executable in PATH")"
+    else
+        log_warn "$(_m "qs-share-picker no encontrado en ~/.local/bin ni $SYS_LOCAL_BIN" "qs-share-picker not found in ~/.local/bin or $SYS_LOCAL_BIN")"
+    fi
+
+    if [[ -f "$XDG_CONFIG_HOME/hypr/xdph.conf" ]]; then
+        log_ok "$(_m "Configuración XDPH presente: $XDG_CONFIG_HOME/hypr/xdph.conf" "XDPH config present: $XDG_CONFIG_HOME/hypr/xdph.conf")"
+    else
+        log_warn "$(_m "Falta $XDG_CONFIG_HOME/hypr/xdph.conf (share picker usará defecto de XDPH)" "Missing $XDG_CONFIG_HOME/hypr/xdph.conf (share picker will use XDPH default)")"
+    fi
+
     if [[ "$NO_SYSTEM_WIDE" -eq 0 ]]; then
         if [[ -x "$SYS_LOCAL_BIN/criperto-user-init" ]]; then
             log_ok "$(_m "Inicializador multi-usuario disponible: $SYS_LOCAL_BIN/criperto-user-init" "Multi-user initializer available: $SYS_LOCAL_BIN/criperto-user-init")"

@@ -57,7 +57,7 @@ _create_backup_and_manifest() {
     _snapshot_path ".gtkrc-2.0" "$HOME/.gtkrc-2.0"
     _snapshot_path ".local/share/themes/CripertoGTK" "$XDG_DATA_HOME/themes/CripertoGTK"
     _snapshot_path ".local/share/themes/CripertoBridge" "$XDG_DATA_HOME/themes/CripertoBridge"
-    for cli in qs-helper qs-reload qs-slurp qs-wlogout qs-custom-launcher qs-lock qs-shortcuts qs-menu qs-files qs-asksudo criperto-update; do
+    for cli in qs-helper qs-reload qs-slurp qs-share-picker qs-wlogout qs-custom-launcher qs-lock qs-shortcuts qs-menu qs-files qs-asksudo criperto-update; do
         _snapshot_path ".local/bin/$cli" "$HOME/.local/bin/$cli"
     done
 
