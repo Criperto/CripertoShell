@@ -122,11 +122,22 @@ phase_themes() {
         fi
     fi
 
-    # Aplicar gsettings si hay sesión D-Bus activa
+    # Aplicar gsettings si hay sesión D-Bus activa (respetando appTheme / settings.ini previos)
+    local icon_theme="WhiteSur-dark"
+    if [[ -f "$XDG_CONFIG_HOME/cripertoshell/icontheme.conf" ]]; then
+        local cfg_icon
+        cfg_icon="$(awk -F'=' '/^[[:space:]]*appTheme[[:space:]]*=/{print substr($0,index($0,"=")+1);exit}' "$XDG_CONFIG_HOME/cripertoshell/icontheme.conf" 2>/dev/null | xargs || true)"
+        [[ -n "$cfg_icon" ]] && icon_theme="$cfg_icon"
+    elif [[ -f "$XDG_CONFIG_HOME/gtk-3.0/settings.ini" ]]; then
+        local ini_icon
+        ini_icon="$(sed -n 's/^[[:space:]]*gtk-icon-theme-name[[:space:]]*=[[:space:]]*//p' "$XDG_CONFIG_HOME/gtk-3.0/settings.ini" 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"
+        [[ -n "$ini_icon" ]] && icon_theme="$ini_icon"
+    fi
+
     if command -v gsettings >/dev/null 2>&1 && [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
         _snapshot_preinstall_gsettings
         gsettings set org.gnome.desktop.interface gtk-theme "CripertoGTK" 2>/dev/null || true
-        gsettings set org.gnome.desktop.interface icon-theme "WhiteSur-dark" 2>/dev/null || true
+        gsettings set org.gnome.desktop.interface icon-theme "$icon_theme" 2>/dev/null || true
         gsettings set org.gnome.desktop.interface cursor-theme "$cursor_theme" 2>/dev/null || true
         gsettings set org.gnome.desktop.interface color-scheme "prefer-dark" 2>/dev/null || true
         gsettings set org.gnome.desktop.interface font-name "Google Sans 12" 2>/dev/null || true

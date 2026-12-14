@@ -303,9 +303,20 @@ for post_script in "$XDG_CONFIG_HOME/matugen/postrun/gtk-pywal.sh" "$XDG_CONFIG_
     fi
 done
 
+local _mu_icon_theme="WhiteSur-dark"
+if [[ -f "$XDG_CONFIG_HOME/cripertoshell/icontheme.conf" ]]; then
+    local _mu_cfg_icon
+    _mu_cfg_icon="$(awk -F'=' '/^[[:space:]]*appTheme[[:space:]]*=/{print substr($0,index($0,"=")+1);exit}' "$XDG_CONFIG_HOME/cripertoshell/icontheme.conf" 2>/dev/null | xargs || true)"
+    [[ -n "$_mu_cfg_icon" ]] && _mu_icon_theme="$_mu_cfg_icon"
+elif [[ -f "$XDG_CONFIG_HOME/gtk-3.0/settings.ini" ]]; then
+    local _mu_ini_icon
+    _mu_ini_icon="$(sed -n 's/^[[:space:]]*gtk-icon-theme-name[[:space:]]*=[[:space:]]*//p' "$XDG_CONFIG_HOME/gtk-3.0/settings.ini" 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"
+    [[ -n "$_mu_ini_icon" ]] && _mu_icon_theme="$_mu_ini_icon"
+fi
+
 if command -v gsettings >/dev/null 2>&1 && [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
     gsettings set org.gnome.desktop.interface gtk-theme "CripertoGTK" 2>/dev/null || true
-    gsettings set org.gnome.desktop.interface icon-theme "WhiteSur-dark" 2>/dev/null || true
+    gsettings set org.gnome.desktop.interface icon-theme "$_mu_icon_theme" 2>/dev/null || true
     gsettings set org.gnome.desktop.interface cursor-theme "Adwaita" 2>/dev/null || true
     gsettings set org.gnome.desktop.interface color-scheme "prefer-dark" 2>/dev/null || true
     gsettings set org.gnome.desktop.interface font-name "Google Sans 12" 2>/dev/null || true
