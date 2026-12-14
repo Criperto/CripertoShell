@@ -57,7 +57,7 @@ _create_backup_and_manifest() {
     _snapshot_path ".gtkrc-2.0" "$HOME/.gtkrc-2.0"
     _snapshot_path ".local/share/themes/CripertoGTK" "$XDG_DATA_HOME/themes/CripertoGTK"
     _snapshot_path ".local/share/themes/CripertoBridge" "$XDG_DATA_HOME/themes/CripertoBridge"
-    for cli in qs-helper qs-reload qs-slurp qs-share-picker qs-wlogout qs-custom-launcher qs-lock qs-shortcuts qs-menu qs-files qs-asksudo criperto-update; do
+    for cli in qs-helper qs-reload qs-slurp qs-share-picker qs-wlogout qs-custom-launcher qs-lock qs-shortcuts qs-menu qs-asksudo criperto-update; do
         _snapshot_path ".local/bin/$cli" "$HOME/.local/bin/$cli"
     done
 
@@ -140,24 +140,56 @@ phase_dotfiles() {
     done
 
     # Sustitución quirúrgica de placeholder __HOME__ (cero sed global sobre ~/.config)
+    local esc_home
+    esc_home="$(_escape_sed_replacement "$HOME")"
     for target in \
         "$XDG_CONFIG_HOME/qt5ct/qt5ct.conf" \
         "$XDG_CONFIG_HOME/qt6ct/qt6ct.conf"
     do
         if [[ -f "$target" ]]; then
-            sed -i "s|__HOME__|$HOME|g" "$target"
+            sed -i "s|__HOME__|${esc_home}|g" "$target"
         fi
     done
 
-    # Construir o verificar binario precompilado qs-helper
+    # Construir o verificar binario precompilado qs-helper (ejecutabilidad + hash fuente Rust)
     local qs_dir="$XDG_CONFIG_HOME/quickshell/CripertoShell"
     local cargo_target_bin="$XDG_CACHE_HOME/cripertoshell/cargo-target/release/qs-helper"
-    if [[ -x "$qs_dir/bin/qs-helper" || -x "$qs_dir/tools/qs-helper/target/release/qs-helper" || -x "$cargo_target_bin" ]]; then
-        log_ok "$(_m "Binario precompilado qs-helper disponible" "Prebuilt qs-helper binary available")"
+    local helper_bin=""
+    for helper_bin in "$qs_dir/bin/qs-helper" "$qs_dir/tools/qs-helper/target/release/qs-helper" "$cargo_target_bin"; do
+        if [[ -x "$helper_bin" ]]; then
+            break
+        fi
+        helper_bin=""
+    done
+    local cur_rs_hash="" prev_rs_hash="" rs_hash_file="$CRIPERTO_STATE_DIR/qs-helper.src.sha256"
+    cur_rs_hash="$(_qs_helper_rust_hash "$qs_dir")"
+    [[ -r "$rs_hash_file" ]] && prev_rs_hash="$(<"$rs_hash_file")"
+
+    local need_rebuild=0
+    if [[ -z "$helper_bin" ]] || ! "$helper_bin" help >/dev/null 2>&1; then
+        need_rebuild=1
+    elif [[ -n "$cur_rs_hash" && -n "$prev_rs_hash" && "$cur_rs_hash" != "$prev_rs_hash" ]]; then
+        need_rebuild=1
+    fi
+
+    if [[ "$need_rebuild" -eq 0 ]]; then
+        if [[ -n "$cur_rs_hash" && -z "$prev_rs_hash" ]]; then
+            mkdir -p "$CRIPERTO_STATE_DIR"
+            printf '%s\n' "$cur_rs_hash" > "$rs_hash_file"
+        fi
+        log_ok "$(_m "Binario qs-helper verificado (help OK)" "qs-helper binary verified (help OK)")"
     elif [[ -x "$qs_dir/scripts/setup/build-helper.sh" ]]; then
         if command -v cargo >/dev/null 2>&1; then
             log_info "$(_m "Compilando qs-helper (build-helper.sh)..." "Building qs-helper (build-helper.sh)...")"
-            "$qs_dir/scripts/setup/build-helper.sh" >/dev/null || log_warn "$(_m "Falló build-helper.sh" "build-helper.sh failed")"
+            if "$qs_dir/scripts/setup/build-helper.sh" >/dev/null; then
+                if [[ -n "$cur_rs_hash" ]]; then
+                    mkdir -p "$CRIPERTO_STATE_DIR"
+                    printf '%s\n' "$cur_rs_hash" > "$rs_hash_file"
+                fi
+                log_ok "$(_m "qs-helper compilado y verificado" "qs-helper built and verified")"
+            else
+                log_warn "$(_m "Falló build-helper.sh" "build-helper.sh failed")"
+            fi
         else
             log_warn "$(_m "'cargo' no encontrado; omitiendo compilación de qs-helper" "'cargo' not found; skipping qs-helper build")"
         fi
@@ -233,13 +265,25 @@ _dot_classify_tier() {
     esac
 }
 
+_qs_helper_rust_hash() {
+    local qs_dir="$1"
+    local crate_dir="$qs_dir/tools/qs-helper"
+    [[ -d "$crate_dir/src" ]] || return 0
+    (
+        cd "$crate_dir" || exit 0
+        find Cargo.toml Cargo.lock src -type f 2>/dev/null | LC_ALL=C sort | xargs -r sha256sum 2>/dev/null | sha256sum | awk '{print $1}'
+    )
+}
+
 _dot_render_upstream_file() {
     local src="$1"
     local dst="$2"
     cp -f "$src" "$dst"
     case "$src" in
         */qt5ct/qt5ct.conf|*/qt6ct/qt6ct.conf|*/wal/backends/pywal-matugen.hook)
-            sed -i "s|__HOME__|$HOME|g" "$dst"
+            local esc_home
+            esc_home="$(_escape_sed_replacement "$HOME")"
+            sed -i "s|__HOME__|${esc_home}|g" "$dst"
             ;;
     esac
 }
@@ -254,23 +298,54 @@ _dot_resolve_target_path() {
 }
 
 _record_dots_hashes() {
+    local written_list="${1:-}"
     [[ -d "$HOME_SRC" ]] || return 0
     mkdir -p "$CRIPERTO_STATE_DIR"
-    local tmp_tsv
+
+    local -A prev_hashes=()
+    if [[ -n "$written_list" && -r "$DOTS_HASHES_FILE" ]]; then
+        local p_rel p_sha p_tier
+        while IFS=$'\t' read -r p_rel p_sha p_tier; do
+            [[ -n "$p_rel" && -n "$p_sha" ]] && prev_hashes["$p_rel"]="$p_sha"
+        done < "$DOTS_HASHES_FILE"
+    fi
+
+    local -A written_set=()
+    if [[ -n "$written_list" && -r "$written_list" ]]; then
+        local w_rel
+        while IFS= read -r w_rel; do
+            [[ -n "$w_rel" ]] && written_set["$w_rel"]=1
+        done < "$written_list"
+    fi
+
+    local tmp_tsv tmp_up
     tmp_tsv="$(mktemp)"
+    tmp_up="$(mktemp)"
     local src rel dst tier sha
     while IFS= read -r -d '' src; do
         rel="${src#"$HOME_SRC/"}"
         case "$rel" in
             .config/quickshell/*|.config/hypr/*|.local/bin/*) continue ;;
         esac
+        _is_runtime_theme_artifact "$rel" && continue
         dst="$(_dot_resolve_target_path "$rel")"
-        if [[ -f "$dst" ]]; then
-            sha="$(sha256sum "$dst" 2>/dev/null | awk '{print $1}')"
-            tier="$(_dot_classify_tier "$rel")"
+        tier="$(_dot_classify_tier "$rel")"
+
+        if [[ -n "$written_list" ]]; then
+            if [[ -n "${written_set[$rel]:-}" ]]; then
+                _dot_render_upstream_file "$src" "$tmp_up"
+                sha="$(sha256sum "$tmp_up" 2>/dev/null | awk '{print $1}')"
+                printf '%s\t%s\t%s\n' "$rel" "$sha" "$tier" >> "$tmp_tsv"
+            elif [[ -n "${prev_hashes[$rel]:-}" ]]; then
+                printf '%s\t%s\t%s\n' "$rel" "${prev_hashes[$rel]}" "$tier" >> "$tmp_tsv"
+            fi
+        elif [[ -f "$dst" ]]; then
+            _dot_render_upstream_file "$src" "$tmp_up"
+            sha="$(sha256sum "$tmp_up" 2>/dev/null | awk '{print $1}')"
             printf '%s\t%s\t%s\n' "$rel" "$sha" "$tier" >> "$tmp_tsv"
         fi
     done < <(find "$HOME_SRC" -type f -print0 | LC_ALL=C sort -z)
+    rm -f "$tmp_up"
     mv -f "$tmp_tsv" "$DOTS_HASHES_FILE"
 }
 

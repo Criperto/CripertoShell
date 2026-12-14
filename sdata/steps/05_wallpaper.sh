@@ -843,6 +843,8 @@ _generate_initial_rembg_mask() {
 }
 
 _setup_rembg_lockscreen() {
+    export TMPDIR="${XDG_CACHE_HOME:-$HOME/.cache}/tmp"
+    mkdir -p "$TMPDIR"
     if [[ "$SKIP_REMBG" -eq 1 ]]; then
         log_info "$(_m "Configuración de rembg omitida (--skip-rembg)" "rembg setup skipped (--skip-rembg)")"
         return 0

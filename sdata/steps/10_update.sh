@@ -7,6 +7,9 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
 fi
 
 _upd_is_criperto_installed() {
+    if [[ -f "$CRIPERTO_STATE_DIR/installing" && ! -f "$CRIPERTO_STATE_DIR/initialized" ]]; then
+        return 1
+    fi
     [[ -f "$XDG_CONFIG_HOME/quickshell/CripertoShell/shell.qml" ]] || return 1
     if [[ -d "$XDG_CONFIG_HOME/hypr" \
         || -f "$CRIPERTO_STATE_DIR/manifest.tsv" \
@@ -370,14 +373,14 @@ _upd_check_local_integrity() {
         fi
     done
 
-    if command -v luac >/dev/null 2>&1; then
-        if [[ -f "$hypr_dir/hyprland.lua" ]] && ! luac -p "$hypr_dir/hyprland.lua" >/dev/null 2>&1; then
+    if command -v luac >/dev/null 2>&1 || command -v luajit >/dev/null 2>&1; then
+        if [[ -f "$hypr_dir/hyprland.lua" ]] && ! _lua_syntax_check "$hypr_dir/hyprland.lua" >/dev/null 2>&1; then
             UPD_LUA_ERRORS+=("hypr/hyprland.lua")
         fi
         if [[ -d "$hypr_dir/local" ]]; then
             local lf
             while IFS= read -r -d '' lf; do
-                if ! luac -p "$lf" >/dev/null 2>&1; then
+                if ! _lua_syntax_check "$lf" >/dev/null 2>&1; then
                     UPD_LUA_ERRORS+=("hypr/local/$(basename "$lf")")
                 fi
             done < <(find "$hypr_dir/local" -maxdepth 1 -type f -name '*.local.lua' -print0 2>/dev/null | LC_ALL=C sort -z)
@@ -451,6 +454,7 @@ _upd_scan_dots() {
         case "$rel" in
             .config/quickshell/*|.config/hypr/*|.local/bin/*) continue ;;
         esac
+        _is_runtime_theme_artifact "$rel" && continue
         dst="$(_dot_resolve_target_path "$rel")"
         tier="$(_dot_classify_tier "$rel")"
         tmp_up="$(mktemp)"
@@ -526,16 +530,32 @@ _upd_scan_new_packages() {
 
 _upd_github_merged_pr_shas() {
     local url="$1"
-    command -v curl >/dev/null 2>&1 || return 0
     local slug=""
     if [[ "$url" =~ github\.com[:/]([^/]+/[^/.]+)(\.git)?$ ]]; then
         slug="${BASH_REMATCH[1]}"
     fi
     [[ -n "$slug" ]] || return 0
 
+    local cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/criperto-os"
+    local cache_file="$cache_dir/pr-${slug//\//_}.json"
     local api_json=""
-    api_json="$(curl -fsSL --connect-timeout 2 --max-time 4 \
-        "https://api.github.com/repos/${slug}/pulls?state=closed&per_page=25" 2>/dev/null || true)"
+    local now_s mtime_s
+    now_s="$(date +%s 2>/dev/null || echo 0)"
+    if [[ -r "$cache_file" ]]; then
+        mtime_s="$(stat -c %Y "$cache_file" 2>/dev/null || echo 0)"
+        if (( now_s > 0 && mtime_s > 0 && (now_s - mtime_s) < 900 )); then
+            api_json="$(<"$cache_file")"
+        fi
+    fi
+
+    if [[ -z "$api_json" ]] && command -v curl >/dev/null 2>&1; then
+        api_json="$(curl -fsSL --connect-timeout 2 --max-time 4 \
+            "https://api.github.com/repos/${slug}/pulls?state=closed&per_page=25" 2>/dev/null || true)"
+        if [[ -n "$api_json" ]]; then
+            mkdir -p "$cache_dir"
+            printf '%s\n' "$api_json" > "$cache_file" 2>/dev/null || true
+        fi
+    fi
     [[ -n "$api_json" ]] || return 0
 
     if command -v jq >/dev/null 2>&1; then
@@ -732,14 +752,34 @@ phase_check_updates() {
     qs_state_commit="$(_upd_read_state_var "QS_COMMIT" "$(_read_repo_commit "$SCRIPT_DIR/dots/.config/quickshell" "BUNDLE_QS_COMMIT")")"
     hypr_state_commit="$(_upd_read_state_var "HYPR_COMMIT" "$(_read_repo_commit "$SCRIPT_DIR/dots/.config/hypr" "BUNDLE_HYPR_COMMIT")")"
 
-    _upd_probe_repo "$UPD_OS_REPO" "$UPD_OS_BRANCH" "$UPD_OS_ACTIVE_BRANCH" "$SCRIPT_DIR" "$os_cache" "$os_state_commit"
-    local os_loc="$_PROBE_LOCAL" os_rem="$_PROBE_REMOTE" os_beh="$_PROBE_BEHIND" os_off="$_PROBE_OFFLINE" os_st="$_PROBE_STATUS"
+    local tmp_probe
+    tmp_probe="$(mktemp -d)"
+    _register_temp_path "$tmp_probe"
 
-    _upd_probe_repo "$UPD_QS_REPO" "$UPD_QS_BRANCH" "$UPD_QS_ACTIVE_BRANCH" "$XDG_CONFIG_HOME/quickshell" "$qs_cache" "$qs_state_commit"
-    local qs_loc="$_PROBE_LOCAL" qs_rem="$_PROBE_REMOTE" qs_beh="$_PROBE_BEHIND" qs_git="$_PROBE_IS_GIT" qs_dirty="$_PROBE_DIRTY" qs_off="$_PROBE_OFFLINE" qs_st="$_PROBE_STATUS"
+    (
+        _upd_probe_repo "$UPD_OS_REPO" "$UPD_OS_BRANCH" "$UPD_OS_ACTIVE_BRANCH" "$SCRIPT_DIR" "$os_cache" "$os_state_commit"
+        printf '%s\t%s\t%s\t%s\t%s\n' "$_PROBE_LOCAL" "$_PROBE_REMOTE" "$_PROBE_BEHIND" "$_PROBE_OFFLINE" "$_PROBE_STATUS" > "$tmp_probe/os.tsv"
+    ) &
+    local p_os=$!
+    (
+        _upd_probe_repo "$UPD_QS_REPO" "$UPD_QS_BRANCH" "$UPD_QS_ACTIVE_BRANCH" "$XDG_CONFIG_HOME/quickshell" "$qs_cache" "$qs_state_commit"
+        printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$_PROBE_LOCAL" "$_PROBE_REMOTE" "$_PROBE_BEHIND" "$_PROBE_IS_GIT" "$_PROBE_DIRTY" "$_PROBE_OFFLINE" "$_PROBE_STATUS" > "$tmp_probe/qs.tsv"
+    ) &
+    local p_qs=$!
+    (
+        _upd_probe_repo "$UPD_HYPR_REPO" "$UPD_HYPR_BRANCH" "$UPD_HYPR_ACTIVE_BRANCH" "$XDG_CONFIG_HOME/hypr" "$hypr_cache" "$hypr_state_commit"
+        printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$_PROBE_LOCAL" "$_PROBE_REMOTE" "$_PROBE_BEHIND" "$_PROBE_IS_GIT" "$_PROBE_DIRTY" "$_PROBE_OFFLINE" "$_PROBE_STATUS" > "$tmp_probe/hy.tsv"
+    ) &
+    local p_hy=$!
+    wait "$p_os" "$p_qs" "$p_hy" 2>/dev/null || true
 
-    _upd_probe_repo "$UPD_HYPR_REPO" "$UPD_HYPR_BRANCH" "$UPD_HYPR_ACTIVE_BRANCH" "$XDG_CONFIG_HOME/hypr" "$hypr_cache" "$hypr_state_commit"
-    local hy_loc="$_PROBE_LOCAL" hy_rem="$_PROBE_REMOTE" hy_beh="$_PROBE_BEHIND" hy_git="$_PROBE_IS_GIT" hy_dirty="$_PROBE_DIRTY" hy_off="$_PROBE_OFFLINE" hy_st="$_PROBE_STATUS"
+    local os_loc="" os_rem="" os_beh=0 os_off=0 os_st="installed"
+    [[ -r "$tmp_probe/os.tsv" ]] && IFS=$'\t' read -r os_loc os_rem os_beh os_off os_st < "$tmp_probe/os.tsv"
+    local qs_loc="" qs_rem="" qs_beh=0 qs_git=0 qs_dirty=0 qs_off=0 qs_st="installed"
+    [[ -r "$tmp_probe/qs.tsv" ]] && IFS=$'\t' read -r qs_loc qs_rem qs_beh qs_git qs_dirty qs_off qs_st < "$tmp_probe/qs.tsv"
+    local hy_loc="" hy_rem="" hy_beh=0 hy_git=0 hy_dirty=0 hy_off=0 hy_st="installed"
+    [[ -r "$tmp_probe/hy.tsv" ]] && IFS=$'\t' read -r hy_loc hy_rem hy_beh hy_git hy_dirty hy_off hy_st < "$tmp_probe/hy.tsv"
+    rm -rf "$tmp_probe"
 
     local hy_overrides=0
     if [[ -d "$XDG_CONFIG_HOME/hypr/local" ]]; then
@@ -755,7 +795,11 @@ phase_check_updates() {
 
     local pkg_total=$(( ${#UPD_NEW_PACMAN[@]} + ${#UPD_NEW_AUR[@]} + UPD_NOTES_MISSING ))
     local broken_total="${#UPD_BROKEN_FILES[@]}"
-    local total_updates=$(( os_beh + qs_beh + hy_beh + pkg_total + broken_total ))
+    local dots_pending=0
+    if [[ "$(_upd_read_updates_conf_var "includeOptionalDots" "false")" == "true" ]]; then
+        dots_pending="${#DOTS_SCAN_OUTDATED[@]}"
+    fi
+    local total_updates=$(( os_beh + qs_beh + hy_beh + pkg_total + broken_total + dots_pending ))
     local has_updates="false"
     [[ "$total_updates" -gt 0 ]] && has_updates="true"
 
@@ -884,24 +928,24 @@ _upd_sync_hypr_clean_from_source() {
 
     mkdir -p "$bak_dir/hypr" "$dst"
     local item
-    for item in hyprland.lua defaults conf scripts LICENSE README.md .gitignore; do
+    for item in "${HYPR_MANAGED_ROOT_FILES[@]}" defaults conf scripts; do
         if [[ -e "$dst/$item" ]]; then
             chmod -R u+w "$dst/$item" 2>/dev/null || true
             cp -a "$dst/$item" "$bak_dir/hypr/" 2>/dev/null || true
         fi
     done
 
-    local new_manifest
+    local new_manifest tracked_re
     new_manifest="$(mktemp)"
+    tracked_re="$(_hypr_tracked_regex)"
     if [[ -d "$src_root/.git" ]]; then
         git -C "$src_root" ls-files 2>/dev/null \
-            | grep -E '^(hyprland\.lua|defaults/|conf/|scripts/|LICENSE|README\.md|\.gitignore)' \
+            | grep -E "$tracked_re" \
             | LC_ALL=C sort -u > "$new_manifest"
     else
         (
             cd "$src_root" && find . -maxdepth 4 -type f \
-                \( -path './hyprland.lua' -o -path './defaults/*' -o -path './conf/*' -o -path './scripts/*' -o -path './LICENSE' -o -path './README.md' -o -path './.gitignore' \) \
-                | sed 's|^\./||' | LC_ALL=C sort -u
+                | sed 's|^\./||' | grep -E "$tracked_re" | LC_ALL=C sort -u
         ) > "$new_manifest"
     fi
 
@@ -954,7 +998,7 @@ _upd_sync_hypr_clean_from_source() {
         fi
     done
 
-    for top in hyprland.lua LICENSE README.md .gitignore; do
+    for top in "${HYPR_MANAGED_ROOT_FILES[@]}"; do
         if [[ -f "$src_root/$top" ]]; then
             rm -f "$dst/$top" 2>/dev/null || true
             cp -af --no-preserve=ownership "$src_root/$top" "$dst/$top"
@@ -971,18 +1015,18 @@ _upd_sync_hypr_clean_from_source() {
 }
 
 _upd_validate_hypr_lua() {
-    command -v luac >/dev/null 2>&1 || return 0
+    command -v luac >/dev/null 2>&1 || command -v luajit >/dev/null 2>&1 || return 0
     local hypr_dir="$XDG_CONFIG_HOME/hypr"
     if [[ -f "$hypr_dir/hyprland.lua" ]]; then
         local err
-        if ! err="$(luac -p "$hypr_dir/hyprland.lua" 2>&1)"; then
+        if ! err="$(_lua_syntax_check "$hypr_dir/hyprland.lua" 2>&1)"; then
             log_warn "$(_m "Error de sintaxis en hyprland.lua:" "Syntax error in hyprland.lua:") $err"
         fi
     fi
     if [[ -d "$hypr_dir/local" ]]; then
         local lf err
         while IFS= read -r -d '' lf; do
-            if ! err="$(luac -p "$lf" 2>&1)"; then
+            if ! err="$(_lua_syntax_check "$lf" 2>&1)"; then
                 log_warn "$(_m "Error de sintaxis en tu override local (se conservará intacto, pero Hyprland usará defaults hasta corregirlo):" "Syntax error in your local override (kept untouched, Hyprland will fall back to defaults until fixed):") $err"
             fi
         done < <(find "$hypr_dir/local" -maxdepth 1 -type f -name '*.local.lua' -print0 2>/dev/null | LC_ALL=C sort -z)
@@ -1065,6 +1109,9 @@ _upd_apply_optional_dots() {
     fi
 
     local applied_count=0 kept_count=0 uwsm_changed=0 appearance_changed=0
+    local written_list
+    written_list="$(mktemp)"
+    _register_temp_path "$written_list"
     local entry rel state tier src dst tmp_up policy_choice ans
     for entry in "${DOTS_SCAN_STATES[@]}"; do
         IFS=$'\t' read -r rel state tier <<< "$entry"
@@ -1129,10 +1176,14 @@ _upd_apply_optional_dots() {
             if [[ -e "$dst" ]]; then
                 mkdir -p "$bak_dir/dots/$(dirname "$rel")"
                 cp -a "$dst" "$bak_dir/dots/$rel" 2>/dev/null || true
+            else
+                mkdir -p "$bak_dir/state"
+                printf '%s\n' "$rel" >> "$bak_dir/state/new-dots.list"
             fi
             mkdir -p "$(dirname "$dst")"
             chmod u+w "$dst" 2>/dev/null || true
             cp -f "$tmp_up" "$dst"
+            printf '%s\n' "$rel" >> "$written_list"
             applied_count=$((applied_count + 1))
             [[ "$rel" == .config/uwsm/* ]] && uwsm_changed=1
             [[ "$tier" == "terminals" || "$tier" == "appearance" || "$rel" == .config/matugen/* ]] && appearance_changed=1
@@ -1140,7 +1191,8 @@ _upd_apply_optional_dots() {
         rm -f "$tmp_up"
     done
 
-    _record_dots_hashes
+    _record_dots_hashes "$written_list"
+    rm -f "$written_list"
     if [[ "$uwsm_changed" -eq 1 ]] && command -v systemctl >/dev/null 2>&1; then
         systemctl --user daemon-reload >/dev/null 2>&1 || true
     fi
@@ -1285,6 +1337,13 @@ _upd_sync_system_layer_if_possible() {
 }
 
 phase_update() {
+    local lock_file="${XDG_RUNTIME_DIR:-/tmp}/criperto-update.lock"
+    exec 9>"$lock_file"
+    if ! flock -n 9; then
+        log_fail "$(_m "Ya hay otra instancia de criperto-update en ejecución ($lock_file)." "Another criperto-update instance is already running ($lock_file).")"
+        return 1
+    fi
+
     _upd_resolve_repo_vars
     if [[ "$REPAIR_MODE" -eq 1 ]]; then
         log_step "$(_m "Reparación y actualización CripertoOS (CripertoShell + Hyprland + Dotfiles)" "CripertoOS Repair & Update (CripertoShell + Hyprland + Dotfiles)")"
@@ -1307,7 +1366,19 @@ phase_update() {
         [[ "$AUTO_YES" -eq 1 ]] && reexec_args+=(-y)
         [[ "$REPAIR_MODE" -eq 1 ]] && reexec_args+=(--repair)
         [[ "$SKIP_PKGS" -eq 1 ]] && reexec_args+=(--skip-pkgs)
+        [[ "$SKIP_NOTES" -eq 1 ]] && reexec_args+=(--skip-notes)
+        [[ "$SKIP_SERVICES" -eq 1 ]] && reexec_args+=(--skip-services)
         [[ "$NO_SYSTEM_WIDE" -eq 1 ]] && reexec_args+=(--no-system-wide)
+        [[ "$NO_TUI" -eq 1 ]] && reexec_args+=(--no-tui)
+        [[ "${TUI_MOUSE:-1}" -eq 0 ]] && reexec_args+=(--no-mouse)
+        [[ "$NO_CAFFEINE" -eq 1 ]] && reexec_args+=(--no-caffeine)
+        [[ "${USE_LOCAL_REPOS:-0}" -eq 1 ]] && reexec_args+=(--local)
+        [[ "${QS_PKG_MODE:-}" == "bin" ]] && reexec_args+=(--qs-bin)
+        [[ "${QS_PKG_MODE:-}" == "git" ]] && reexec_args+=(--qs-git)
+        [[ "${NOTES_PKG_MODE:-}" == "bin" ]] && reexec_args+=(--notes-bin)
+        [[ "${NOTES_PKG_MODE:-}" == "git" ]] && reexec_args+=(--notes-git)
+        [[ "${DO_PACMAN_SYU:-}" == "1" ]] && reexec_args+=(--syu)
+        [[ "${DO_PACMAN_SYU:-}" == "0" ]] && reexec_args+=(--no-syu)
         [[ "$PAUSE_ON_EXIT" -eq 1 || "${TUI_ACTIVE:-0}" -eq 1 ]] && reexec_args+=(--pause-on-exit)
         [[ -n "${CHANNEL_BRANCH:-}" ]] && reexec_args+=("--channel=$CHANNEL_BRANCH")
         [[ -n "${OS_BRANCH:-}" ]] && reexec_args+=("--os-branch=$OS_BRANCH")
@@ -1330,6 +1401,8 @@ phase_update() {
                         fi
                         exec bash "$SCRIPT_DIR/setup.sh" "${reexec_args[@]}"
                     fi
+                else
+                    log_warn "$(_m "No se pudo hacer pull --ff-only de CripertoOS ($SCRIPT_DIR); se continúa con la versión local." "Could not fast-forward pull CripertoOS ($SCRIPT_DIR); continuing with local version.")"
                 fi
             else
                 log_warn "$(_m "CripertoOS en $SCRIPT_DIR tiene cambios sin commitear; se usa el estado local." "CripertoOS at $SCRIPT_DIR has uncommitted changes; keeping current checkout.")"
@@ -1378,6 +1451,18 @@ phase_update() {
     mkdir -p "$bak_dir/state"
     [[ -f "$REPOS_STATE_FILE" ]] && cp -a "$REPOS_STATE_FILE" "$bak_dir/state/repos-state.env" 2>/dev/null || true
     [[ -f "$HYPR_TRACKED_FILE" ]] && cp -a "$HYPR_TRACKED_FILE" "$bak_dir/state/hypr-tracked.manifest" 2>/dev/null || true
+    [[ -f "$DOTS_HASHES_FILE" ]] && cp -a "$DOTS_HASHES_FILE" "$bak_dir/state/dots-hashes.tsv" 2>/dev/null || true
+    : > "$bak_dir/state/git-revs.env"
+    if [[ -d "$XDG_CONFIG_HOME/quickshell/.git" ]]; then
+        printf 'QS_PREV_HEAD=%s\nQS_PREV_BRANCH=%s\n' \
+            "$(git -C "$XDG_CONFIG_HOME/quickshell" rev-parse HEAD 2>/dev/null || true)" \
+            "$(git -C "$XDG_CONFIG_HOME/quickshell" symbolic-ref --short HEAD 2>/dev/null || true)" >> "$bak_dir/state/git-revs.env"
+    fi
+    if [[ -d "$XDG_CONFIG_HOME/hypr/.git" ]]; then
+        printf 'HYPR_PREV_HEAD=%s\nHYPR_PREV_BRANCH=%s\n' \
+            "$(git -C "$XDG_CONFIG_HOME/hypr" rev-parse HEAD 2>/dev/null || true)" \
+            "$(git -C "$XDG_CONFIG_HOME/hypr" symbolic-ref --short HEAD 2>/dev/null || true)" >> "$bak_dir/state/git-revs.env"
+    fi
 
     # Paso 2: CripertoShell (~/.config/quickshell) manteniendo ~/.config/cripertoshell/*.conf
     log_step "$(_m "Paso 1/4: Actualizando CripertoShell ($UPD_QS_BRANCH — conserva ~/.config/cripertoshell/*.conf)" "Step 1/4: Updating CripertoShell ($UPD_QS_BRANCH — preserves ~/.config/cripertoshell/*.conf)")"
@@ -1444,7 +1529,7 @@ phase_update() {
     local hypr_dir="$XDG_CONFIG_HOME/hypr"
     if [[ -d "$hypr_dir/.git" ]]; then
         mkdir -p "$bak_dir/hypr"
-        for item in hyprland.lua defaults conf scripts; do
+        for item in "${HYPR_MANAGED_ROOT_FILES[@]}" defaults conf scripts; do
             [[ -e "$hypr_dir/$item" ]] && cp -a "$hypr_dir/$item" "$bak_dir/hypr/" 2>/dev/null || true
         done
         HYPRLAND_BRANCH="$UPD_HYPR_BRANCH" _sync_existing_git_checkout "$hypr_dir" "Hyprland-config" "$UPD_HYPR_BRANCH" 1
@@ -1492,7 +1577,12 @@ phase_update() {
             log_warn "$(_m "Pantalla bloqueada: recarga de Quickshell diferida hasta desbloquear." "Screen locked: Quickshell reload deferred until unlock.")"
         else
             chmod +x "$qs_dir/scripts/cli/qs-reload" 2>/dev/null || true
-            bash "$qs_dir/scripts/cli/qs-reload" || true
+            if ! bash "$qs_dir/scripts/cli/qs-reload"; then
+                log_warn "$(_m "qs-reload falló; escalando a qs-reload --restart..." "qs-reload failed; escalating to qs-reload --restart...")"
+                if ! bash "$qs_dir/scripts/cli/qs-reload" --restart; then
+                    log_warn "$(_m "No se pudo reiniciar CripertoShell automáticamente; ejecutá 'qs-reload --restart' manualmente." "Could not restart CripertoShell automatically; run 'qs-reload --restart' manually.")"
+                fi
+            fi
         fi
     fi
 
@@ -1500,13 +1590,23 @@ phase_update() {
 }
 
 phase_update_rollback() {
+    local target_ts="${1:-}"
+    local lock_file="${XDG_RUNTIME_DIR:-/tmp}/criperto-update.lock"
+    exec 9>"$lock_file"
+    if ! flock -n 9; then
+        log_fail "$(_m "Ya hay otra instancia de criperto-update en ejecución ($lock_file)." "Another criperto-update instance is already running ($lock_file).")"
+        return 1
+    fi
+
     log_step "$(_m "Rollback de última actualización" "Rolling back last update")"
     local latest=""
-    if [[ -d "$UPDATE_BACKUPS_DIR" ]]; then
+    if [[ -n "$target_ts" ]]; then
+        latest="$UPDATE_BACKUPS_DIR/$target_ts"
+    elif [[ -d "$UPDATE_BACKUPS_DIR" ]]; then
         latest="$(find "$UPDATE_BACKUPS_DIR" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | LC_ALL=C sort | tail -n1 || true)"
     fi
     if [[ -z "$latest" || ! -d "$latest" ]]; then
-        log_fail "$(_m "No se encontró ningún respaldo previo en $UPDATE_BACKUPS_DIR" "No previous update backup found in $UPDATE_BACKUPS_DIR")"
+        log_fail "$(_m "No se encontró el respaldo en $UPDATE_BACKUPS_DIR${target_ts:+/$target_ts}" "Update backup not found in $UPDATE_BACKUPS_DIR${target_ts:+/$target_ts}")"
         return 1
     fi
 
@@ -1519,7 +1619,7 @@ phase_update_rollback() {
 
     if [[ -d "$latest/hypr" && ! -d "$XDG_CONFIG_HOME/hypr/.git" ]]; then
         local item
-        for item in hyprland.lua defaults conf scripts; do
+        for item in "${HYPR_MANAGED_ROOT_FILES[@]}" defaults conf scripts; do
             if [[ -e "$latest/hypr/$item" ]]; then
                 chmod -R u+w "$XDG_CONFIG_HOME/hypr/$item" 2>/dev/null || true
                 rm -rf "$XDG_CONFIG_HOME/hypr/$item"
@@ -1527,6 +1627,40 @@ phase_update_rollback() {
             fi
         done
         log_ok "$(_m "Restaurado Hyprland base/scripts desde $latest" "Restored Hyprland base/scripts from $latest")"
+    fi
+
+    if [[ -r "$latest/state/git-revs.env" ]]; then
+        local qs_prev_h="" qs_prev_b="" hy_prev_h="" hy_prev_b=""
+        qs_prev_h="$(awk -F'=' '/^QS_PREV_HEAD=/{print $2; exit}' "$latest/state/git-revs.env" 2>/dev/null || true)"
+        qs_prev_b="$(awk -F'=' '/^QS_PREV_BRANCH=/{print $2; exit}' "$latest/state/git-revs.env" 2>/dev/null || true)"
+        hy_prev_h="$(awk -F'=' '/^HYPR_PREV_HEAD=/{print $2; exit}' "$latest/state/git-revs.env" 2>/dev/null || true)"
+        hy_prev_b="$(awk -F'=' '/^HYPR_PREV_BRANCH=/{print $2; exit}' "$latest/state/git-revs.env" 2>/dev/null || true)"
+        if [[ -d "$XDG_CONFIG_HOME/quickshell/.git" && -n "$qs_prev_h" && -z "$(git -C "$XDG_CONFIG_HOME/quickshell" status --porcelain 2>/dev/null || true)" ]]; then
+            if [[ -n "$qs_prev_b" ]]; then
+                git -C "$XDG_CONFIG_HOME/quickshell" checkout -B "$qs_prev_b" "$qs_prev_h" >/dev/null 2>&1 || true
+            else
+                git -C "$XDG_CONFIG_HOME/quickshell" checkout "$qs_prev_h" >/dev/null 2>&1 || true
+            fi
+            log_ok "$(_m "Restaurado repo git CripertoShell a $qs_prev_h" "Restored CripertoShell git repo to $qs_prev_h")"
+        fi
+        if [[ -d "$XDG_CONFIG_HOME/hypr/.git" && -n "$hy_prev_h" && -z "$(git -C "$XDG_CONFIG_HOME/hypr" status --porcelain 2>/dev/null || true)" ]]; then
+            if [[ -n "$hy_prev_b" ]]; then
+                git -C "$XDG_CONFIG_HOME/hypr" checkout -B "$hy_prev_b" "$hy_prev_h" >/dev/null 2>&1 || true
+            else
+                git -C "$XDG_CONFIG_HOME/hypr" checkout "$hy_prev_h" >/dev/null 2>&1 || true
+            fi
+            log_ok "$(_m "Restaurado repo git Hyprland a $hy_prev_h" "Restored Hyprland git repo to $hy_prev_h")"
+        fi
+    fi
+
+    if [[ -r "$latest/state/new-dots.list" ]]; then
+        local new_rel new_dst
+        while IFS= read -r new_rel; do
+            [[ -n "$new_rel" ]] || continue
+            new_dst="$(_dot_resolve_target_path "$new_rel")"
+            rm -f "$new_dst" 2>/dev/null || true
+        done < "$latest/state/new-dots.list"
+        log_ok "$(_m "Eliminados dotfiles nuevos creados durante la actualización" "Removed new dotfiles created during the update")"
     fi
 
     if [[ -d "$latest/dots" ]]; then
@@ -1538,10 +1672,15 @@ phase_update_rollback() {
             chmod u+w "$dst" 2>/dev/null || true
             cp -a "$bfile" "$dst"
         done < <(find "$latest/dots" -type f -print0)
-        _record_dots_hashes
         log_ok "$(_m "Restaurados dotfiles modificados desde $latest" "Restored modified dotfiles from $latest")"
     fi
 
+    if [[ -f "$latest/state/dots-hashes.tsv" ]]; then
+        mkdir -p "$CRIPERTO_STATE_DIR"
+        cp -a "$latest/state/dots-hashes.tsv" "$DOTS_HASHES_FILE" 2>/dev/null || true
+    elif [[ -d "$latest/dots" ]]; then
+        _record_dots_hashes
+    fi
     if [[ -f "$latest/state/repos-state.env" ]]; then
         mkdir -p "$CRIPERTO_STATE_DIR"
         cp -a "$latest/state/repos-state.env" "$REPOS_STATE_FILE" 2>/dev/null || true
@@ -1551,17 +1690,26 @@ phase_update_rollback() {
         cp -a "$latest/state/hypr-tracked.manifest" "$HYPR_TRACKED_FILE" 2>/dev/null || true
     fi
 
+    local qs_dir="$XDG_CONFIG_HOME/quickshell/CripertoShell"
+    if [[ -f "$qs_dir/scripts/setup/post-update.sh" ]]; then
+        chmod +x "$qs_dir/scripts/setup/post-update.sh" 2>/dev/null || true
+        bash "$qs_dir/scripts/setup/post-update.sh" --refresh-themes "$qs_dir" "$XDG_CONFIG_HOME/cripertoshell" >/dev/null 2>&1 || true
+    fi
+
     _fix_symlinks
     if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] && command -v hyprctl >/dev/null 2>&1; then
         hyprctl reload >/dev/null 2>&1 || true
     fi
-    local qs_dir="$XDG_CONFIG_HOME/quickshell/CripertoShell"
     if [[ -f "$qs_dir/scripts/cli/qs-reload" ]] && command -v qs >/dev/null 2>&1 && qs -c CripertoShell ipc show >/dev/null 2>&1; then
         local lock_st
         lock_st="$(qs -c CripertoShell ipc call lockscreen isLocked 2>/dev/null || true)"
         if [[ "$lock_st" != *"true"* ]]; then
             chmod +x "$qs_dir/scripts/cli/qs-reload" 2>/dev/null || true
-            bash "$qs_dir/scripts/cli/qs-reload" || true
+            if ! bash "$qs_dir/scripts/cli/qs-reload"; then
+                log_warn "$(_m "qs-reload falló tras rollback; escalando a qs-reload --restart..." "qs-reload failed after rollback; escalating to qs-reload --restart...")"
+                bash "$qs_dir/scripts/cli/qs-reload" --restart || \
+                    log_warn "$(_m "No se pudo reiniciar CripertoShell; ejecutá 'qs-reload --restart' manualmente." "Could not restart CripertoShell; run 'qs-reload --restart' manually.")"
+            fi
         fi
     fi
     log_ok "$(_m "Rollback completado ($latest)" "Rollback completed ($latest)")"

@@ -270,12 +270,6 @@ _tui_sim_uninstall_pipeline() {
     fi
     if [[ "${TUI_UNINSTALL_OTHER_USERS:-1}" -eq 1 ]]; then
         log_ok "$(_m "Simulado: limpieza de /etc/skel y otros usuarios locales" "Simulated: cleanup of /etc/skel and other local users")"
-        if [[ "${TUI_INSTALL_NOTES:-1}" -eq 1 ]]; then
-            log_ok "$(_m "Simulado: criperto-notes instalada y fijada como app predeterminada (.md, .txt, texto)" "Simulated: criperto-notes installed and set as default app (.md, .txt, text)")"
-        else
-            log_info "$(_m "Simulado: criperto-notes omitida" "Simulated: criperto-notes skipped")"
-        fi
-        _verify_critical_packages_sim 2>/dev/null || true
     fi
     _tui_sim_pause
 
@@ -308,6 +302,9 @@ _tui_run_install_pipeline() {
 
     _start_caffeine_inhibit || true
     _tui_prepare_sudo_before_exec
+    _preflight_checks || true
+    mkdir -p "$CRIPERTO_STATE_DIR"
+    printf 'started_at=%s\n' "$(date -Iseconds 2>/dev/null || date)" > "$CRIPERTO_STATE_DIR/installing"
     local real_total=11
     [[ "${SKIP_NOTES:-0}" -eq 0 && "${NOTES_PKG_MODE:-bin}" == "git" ]] && real_total=12
     _tui_start_exec_surface "$(_t exec_running)" "$real_total"

@@ -33,69 +33,18 @@ _tui_refresh_pkg_preview() {
     TUI_DIAG_NOCTALIA=0
     [[ -f "$PAQUETES_FILE" ]] || return 0
 
-    local qs_spec
-    qs_spec="$(_resolve_quickshell_pkg_spec)"
-
-    local -A _inst_set=()
-    local -A _repo_set=()
-    local p
-    while IFS= read -r p; do
-        [[ -n "$p" ]] && _inst_set["$p"]=1
-    done < <(pacman -Qq 2>/dev/null || true)
-
-    if [[ -n "${_inst_set[noctalia-qs]:-}" ]]; then
-        TUI_DIAG_NOCTALIA=1
-    elif _detect_noctalia_conflict; then
+    if _detect_noctalia_conflict; then
         TUI_DIAG_NOCTALIA=1
     fi
 
-    while IFS= read -r p; do
-        [[ -n "$p" ]] && _repo_set["$p"]=1
-    done < <(pacman -Slq 2>/dev/null || true)
-    while IFS= read -r p; do
-        [[ -n "$p" ]] && _repo_set["$p"]=1
-    done < <(pacman -Sgq 2>/dev/null || true)
-
-    local has_qs_bin=0
-    command -v qs >/dev/null 2>&1 && has_qs_bin=1
-
-    local tok installed_flag pkg base_pkg
-    while IFS= read -r tok; do
-        [[ -z "$tok" || "$tok" == "paru" ]] && continue
-        if [[ "$tok" == "quickshell" || "$tok" == "quickshell-git" || "$tok" == "aur/quickshell-git" || "$tok" == "extra/quickshell" ]]; then
-            pkg="$qs_spec"
-        else
-            pkg="$tok"
-        fi
-        base_pkg="${pkg#*/}"
-        installed_flag=0
-        if [[ "$pkg" == "quickshell" || "$pkg" == "extra/quickshell" ]]; then
-            if [[ "$has_qs_bin" -eq 1 && -z "${_inst_set[noctalia-qs]:-}" ]]; then
-                installed_flag=1
-            fi
-        elif [[ "$pkg" == "aur/quickshell-git" ]]; then
-            if [[ "$has_qs_bin" -eq 1 && -n "${_inst_set[quickshell-git]:-}" ]]; then
-                installed_flag=1
-            fi
-        elif [[ -n "${_inst_set[$base_pkg]:-}" ]]; then
-            installed_flag=1
-        fi
-        if [[ "$installed_flag" -eq 1 ]]; then
-            TUI_DIAG_INST_CNT=$((TUI_DIAG_INST_CNT + 1))
-        elif [[ "$pkg" != aur/* && -n "${_repo_set[$base_pkg]:-}" ]]; then
-            TUI_DIAG_REPO_CNT=$((TUI_DIAG_REPO_CNT + 1))
-        else
-            TUI_DIAG_AUR_CNT=$((TUI_DIAG_AUR_CNT + 1))
-        fi
-    done < <(awk '
-        /^paru -S --needed/ { in_list=1; next }
-        in_list && /^[[:space:]]*$/ { in_list=0; next }
-        in_list {
-            gsub(/\\/, "");
-            gsub(/^[[:space:]]+|[[:space:]]+$/, "");
-            if ($0 != "" && substr($0, 1, 1) != "#") print $0;
-        }
-    ' "$PAQUETES_FILE")
+    local qs_spec
+    qs_spec="$(_resolve_quickshell_pkg_spec)"
+    local -a _all=() _inst=() _repo=() _aur=()
+    if _classify_missing_packages "$qs_spec" _all _inst _repo _aur; then
+        TUI_DIAG_INST_CNT="${#_inst[@]}"
+        TUI_DIAG_REPO_CNT="${#_repo[@]}"
+        TUI_DIAG_AUR_CNT="${#_aur[@]}"
+    fi
 }
 
 _tui_collect_diagnostics_probes() {

@@ -165,12 +165,26 @@ _start_caffeine_inhibit() {
     return 0
 }
 
+declare -a _TEMP_PATHS=()
+
+_register_temp_path() {
+    local p="${1:-}"
+    [[ -n "$p" ]] && _TEMP_PATHS+=("$p")
+}
+
 _cleanup_on_exit() {
     _stop_sudo_keepalive
     _stop_caffeine_inhibit
     if [[ -n "${SUDO_ASKPASS_TMP:-}" ]]; then
         rm -f "$SUDO_ASKPASS_TMP" 2>/dev/null || true
         SUDO_ASKPASS_TMP=""
+    fi
+    if [[ "${#_TEMP_PATHS[@]}" -gt 0 ]]; then
+        local tp
+        for tp in "${_TEMP_PATHS[@]}"; do
+            [[ -n "$tp" ]] && rm -rf "$tp" 2>/dev/null || true
+        done
+        _TEMP_PATHS=()
     fi
     if declare -F _tui_cleanup >/dev/null 2>&1; then
         _tui_cleanup
@@ -235,9 +249,25 @@ _sudo() {
 
 _paru_exec() {
     _init_privilege_escalation || return 1
-    case "$PRIV_MODE" in
-        pkexec)       paru --sudo pkexec "$@" ;;
-        sudo-askpass) paru --sudo sudo --sudoflags -A --sudoloop "$@" ;;
-        *)            paru --sudoloop "$@" ;;
-    esac
+    if command -v paru >/dev/null 2>&1; then
+        case "$PRIV_MODE" in
+            pkexec)       paru --sudo pkexec "$@" ;;
+            sudo-askpass) paru --sudo sudo --sudoflags -A --sudoloop "$@" ;;
+            *)            paru --sudoloop "$@" ;;
+        esac
+    elif command -v yay >/dev/null 2>&1; then
+        local -a yay_args=()
+        local a
+        for a in "$@"; do
+            [[ "$a" == "--skipreview" || "$a" == "--noprovides" ]] && continue
+            yay_args+=("$a")
+        done
+        case "$PRIV_MODE" in
+            pkexec)       yay --sudo pkexec --answerdiff None --answerclean None "${yay_args[@]}" ;;
+            sudo-askpass) yay --sudo sudo --sudoflags -A --sudoloop --answerdiff None --answerclean None "${yay_args[@]}" ;;
+            *)            yay --sudoloop --answerdiff None --answerclean None "${yay_args[@]}" ;;
+        esac
+    else
+        return 1
+    fi
 }

@@ -71,10 +71,18 @@ phase_verify() {
         log_warn "$(_m "Falta $XDG_CONFIG_HOME/uwsm/env-hyprland (sesión uwsm usará fallback local)" "Missing $XDG_CONFIG_HOME/uwsm/env-hyprland (uwsm session will use local fallback)")"
     fi
 
-    if [[ -x "$HOME/.local/bin/qs-helper" ]]; then
-        log_ok "$(_m "qs-helper ejecutable en ~/.local/bin/qs-helper" "qs-helper executable at ~/.local/bin/qs-helper")"
+    if [[ -x "$HOME/.local/bin/qs-helper" ]] && "$HOME/.local/bin/qs-helper" help >/dev/null 2>&1; then
+        log_ok "$(_m "qs-helper ejecutable y funcional en ~/.local/bin/qs-helper" "qs-helper executable and working at ~/.local/bin/qs-helper")"
+        if declare -F _qs_helper_rust_hash >/dev/null 2>&1 && [[ -r "$CRIPERTO_STATE_DIR/qs-helper.src.sha256" ]]; then
+            local cur_h prev_h
+            cur_h="$(_qs_helper_rust_hash "$qs_dir")"
+            prev_h="$(<"$CRIPERTO_STATE_DIR/qs-helper.src.sha256")"
+            if [[ -n "$cur_h" && -n "$prev_h" && "$cur_h" != "$prev_h" ]]; then
+                log_warn "$(_m "El código fuente Rust de qs-helper cambió; ejecutá build-helper.sh" "qs-helper Rust source changed; run build-helper.sh")"
+            fi
+        fi
     else
-        log_warn "$(_m "qs-helper no ejecutable en ~/.local/bin/qs-helper" "qs-helper not executable at ~/.local/bin/qs-helper")"
+        log_warn "$(_m "qs-helper no ejecutable o falló 'qs-helper help' en ~/.local/bin/qs-helper" "qs-helper not executable or 'qs-helper help' failed at ~/.local/bin/qs-helper")"
     fi
 
     if [[ -x "$HOME/.local/bin/qs-share-picker" || -x "$SYS_LOCAL_BIN/qs-share-picker" ]]; then

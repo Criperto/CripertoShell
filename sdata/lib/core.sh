@@ -10,6 +10,37 @@ WARN_COUNT=0
 declare -a _LOG_WARNS=()
 declare -a _LOG_FAILS=()
 
+HYPR_MANAGED_ROOT_FILES=(hyprland.lua xdph.conf LICENSE README.md .gitignore)
+
+_escape_sed_replacement() {
+    local s="${1:-}"
+    s="${s//\\/\\\\}"
+    s="${s//&/\\&}"
+    s="${s//|/\\|}"
+    printf '%s' "$s"
+}
+
+_is_runtime_theme_artifact() {
+    local rel="$1"
+    case "$rel" in
+        .config/gtk-4.0/gtk.css|.config/gtk-4.0/gtk-dark.css|.config/gtk-4.0/colors.css|.config/gtk-4.0/assets/*|.config/gtk-3.0/colors.css|.config/qt5ct/style-colors.conf|.config/qt6ct/style-colors.conf)
+            return 0 ;;
+        *)
+            return 1 ;;
+    esac
+}
+
+_lua_syntax_check() {
+    local f="$1"
+    if command -v luac >/dev/null 2>&1; then
+        luac -p "$f"
+    elif command -v luajit >/dev/null 2>&1; then
+        luajit -bl "$f" >/dev/null
+    else
+        return 0
+    fi
+}
+
 _reset_log_counters() {
     FAIL_COUNT=0
     WARN_COUNT=0

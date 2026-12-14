@@ -53,7 +53,8 @@
 # xdg-desktop-portal-hyprland → portal XDG nativo para Hyprland (screen share / picker)
 # xdg-desktop-portal-gtk      → portal XDG GTK (diálogos de archivos y tema)
 # pam                  → autenticación de bloqueo de sesión (Quickshell.Services.Pam)
-# (Polkit integrado nativo en CripertoShell/modules/polkit; no requiere polkit-kde-agent)
+# polkit               → autenticación de privilegios (PolicyKit)
+# (Agente Polkit integrado en CripertoShell/modules/polkit; no requiere polkit-kde-agent)
 #
 # ── Notificaciones / Energía / IPC / Utilidades ──────────────────────────────
 # libnotify            → `notify-send`
@@ -127,6 +128,7 @@ paru -S --needed \
     xdg-desktop-portal-hyprland \
     xdg-desktop-portal-gtk \
     pam \
+    polkit \
     libnotify \
     glib2 \
     jq \

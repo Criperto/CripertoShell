@@ -62,7 +62,7 @@ Este setup minimiza los symlinks al mínimo estrictamente necesario para sincron
 | `~/.config/matugen/postrun/gtk-pywal.sh` | `~/.config/quickshell/CripertoShell/scripts/theme/gtk/gtk-pywal.sh` | Actualizaciones directas desde `Quickshell-config` |
 | `~/.config/matugen/postrun/qt6ct-helium-pywal.sh` | `~/.config/quickshell/CripertoShell/scripts/theme/qt/qt6ct-helium-pywal.sh` | Sincroniza `style-colors.conf` para apps Fusion |
 | `~/.local/bin/{qs-helper,qs-reload,qs-slurp,qs-share-picker}` | `~/.config/quickshell/CripertoShell/scripts/cli/...` (y `bin/qs-helper`) | Comandos en `$PATH` |
-| `~/.config/quickshell/CripertoShell/bin/qs-helper` | `../tools/qs-helper/target/release/qs-helper` | Binario Rust compilado |
+| `~/.config/quickshell/CripertoShell/bin/qs-helper` | `~/.cache/cripertoshell/cargo-target/release/qs-helper` | Binario Rust compilado |
 
 Los templates de `matugen/templates/*`, `gtk-4.0/{assets,gtk-dark.css}` y `~/.local/share/themes/{CripertoGTK,CripertoBridge}` se despliegan como **archivos reales**.
 

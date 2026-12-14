@@ -50,7 +50,9 @@ CHECK_JSON="${CHECK_JSON:-0}"
 STARTUP_CHECK="${STARTUP_CHECK:-0}"
 PAUSE_ON_EXIT="${PAUSE_ON_EXIT:-0}"
 ROLLBACK_UPDATE="${ROLLBACK_UPDATE:-0}"
+ROLLBACK_TARGET="${ROLLBACK_TARGET:-}"
 SKIP_OS_SELF_UPDATE="${SKIP_OS_SELF_UPDATE:-0}"
+USE_LOCAL_REPOS="${USE_LOCAL_REPOS:-0}"
 UPDATE_DOTS="${UPDATE_DOTS:-ask}"
 CONFLICT_POLICY="${CONFLICT_POLICY:-ask}"
 _UPDATE_DOTS_EXPLICIT="${_UPDATE_DOTS_EXPLICIT:-0}"
@@ -132,7 +134,8 @@ Opciones:
       --repair        Fuerza reparación completa de archivos base, enlaces y meta-paquete de dependencias
       --check-updates Comprueba si hay actualizaciones remotas (usar --json para salida JSON)
       --list-branches Lista ramas remotas disponibles en GitHub (usar --json para salida JSON)
-      --rollback      Restaura el respaldo de actualización más reciente (update-backups/)
+      --rollback[=TS] Restaura el respaldo de actualización más reciente (o TS en update-backups/)
+      --local         Permite usar repositorios hermanos locales (../Quickshell-config, ../Hyprland-config)
       --update-dots=MODO  Modo para OS/dots/: none | infra | all | <csv> (default: ask)
       --conflict-policy=P Política de conflictos en OS/dots/: ask | keep | new | backup-overwrite
       --pause-on-exit Espera Enter al finalizar --update (útil en ventanas de terminal)
@@ -187,7 +190,8 @@ Options:
       --repair        Force full repair of core files, symlinks and dependency meta-package
       --check-updates Check for available upstream updates (--json for machine output)
       --list-branches List available remote branches on GitHub (--json for machine output)
-      --rollback      Restore the most recent update backup from update-backups/
+      --rollback[=TS] Restore the most recent update backup (or TS from update-backups/)
+      --local         Allow local sibling repositories (../Quickshell-config, ../Hyprland-config)
       --update-dots=MODE  Optional OS/dots/ mode: none | infra | all | <csv> (default: ask)
       --conflict-policy=P Conflict handling for OS/dots/: ask | keep | new | backup-overwrite
       --pause-on-exit Wait for Enter after --update finishes (useful in terminal popups)
@@ -247,7 +251,9 @@ _parse_args() {
             --json)             CHECK_JSON=1; shift ;;
             --startup)          STARTUP_CHECK=1; shift ;;
             --pause-on-exit)    PAUSE_ON_EXIT=1; shift ;;
+            --rollback=*)       ROLLBACK_UPDATE=1; ROLLBACK_TARGET="${1#*=}"; shift ;;
             --rollback)         ROLLBACK_UPDATE=1; shift ;;
+            --local)            USE_LOCAL_REPOS=1; shift ;;
             --skip-os-self-update) SKIP_OS_SELF_UPDATE=1; shift ;;
             --update-dots=*)    UPDATE_DOTS="${1#*=}"; _UPDATE_DOTS_EXPLICIT=1; shift ;;
             --update-dots)      [[ $# -ge 2 ]] || { echo "Missing value for $1" >&2; exit 1; }; UPDATE_DOTS="$2"; _UPDATE_DOTS_EXPLICIT=1; shift 2 ;;
@@ -356,6 +362,56 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     _assert_non_root
 fi
 
+_init_persistent_log() {
+    local mode="${1:-setup}"
+    [[ "${TEST_MODE:-0}" -eq 1 || "${CHECK_ONLY:-0}" -eq 1 || "${CHECK_JSON:-0}" -eq 1 ]] && return 0
+    [[ "${CRIPERTO_LOG_ACTIVE:-0}" -eq 1 ]] && return 0
+    local log_dir="$CRIPERTO_STATE_DIR/logs"
+    mkdir -p "$log_dir"
+    local -a old_logs=()
+    while IFS= read -r lf; do
+        [[ -n "$lf" ]] && old_logs+=("$lf")
+    done < <(find "$log_dir" -maxdepth 1 -type f -name '*.log' 2>/dev/null | LC_ALL=C sort)
+    if (( ${#old_logs[@]} >= 10 )); then
+        local excess=$(( ${#old_logs[@]} - 9 ))
+        local i
+        for (( i = 0; i < excess; i++ )); do
+            rm -f "${old_logs[$i]}" 2>/dev/null || true
+        done
+    fi
+    local log_file="$log_dir/${mode}-$(date +%Y%m%d_%H%M%S).log"
+    export CRIPERTO_LOG_FILE="$log_file"
+    export CRIPERTO_LOG_ACTIVE=1
+    if [[ "${TUI_ACTIVE:-0}" -eq 0 ]]; then
+        exec > >(tee -a "$log_file") 2>&1
+    fi
+}
+
+_preflight_checks() {
+    [[ "${TEST_MODE:-0}" -eq 1 ]] && return 0
+    export TMPDIR="${XDG_CACHE_HOME:-$HOME/.cache}/tmp"
+    mkdir -p "$TMPDIR"
+
+    if [[ "${SKIP_PKGS:-0}" -eq 0 && -e /var/lib/pacman/db.lck ]]; then
+        if pgrep -x pacman >/dev/null 2>&1 || pgrep -x paru >/dev/null 2>&1 || pgrep -x yay >/dev/null 2>&1; then
+            log_fail "$(_m "Otro gestor de paquetes (pacman/paru/yay) está en ejecución (/var/lib/pacman/db.lck)." "Another package manager (pacman/paru/yay) is running (/var/lib/pacman/db.lck).")"
+            return 1
+        else
+            log_warn "$(_m "Existe /var/lib/pacman/db.lck sin proceso activo; si pacman falla, ejecutá: sudo rm /var/lib/pacman/db.lck" "Stale /var/lib/pacman/db.lck found; if pacman fails, run: sudo rm /var/lib/pacman/db.lck")"
+        fi
+    fi
+
+    if command -v df >/dev/null 2>&1; then
+        local avail_kb=""
+        avail_kb="$(df -Pk "${XDG_CACHE_HOME:-$HOME/.cache}" 2>/dev/null | awk 'NR==2 {print $4}' || true)"
+        if [[ "$avail_kb" =~ ^[0-9]+$ ]] && (( avail_kb < 2097152 )); then
+            local avail_mb=$(( avail_kb / 1024 ))
+            log_warn "$(_m "Poco espacio libre en disco (${avail_mb} MiB en $HOME/.cache); se recomiendan al menos 2048 MiB." "Low free disk space (${avail_mb} MiB in $HOME/.cache); at least 2048 MiB recommended.")"
+        fi
+    fi
+    return 0
+}
+
 main() {
     _tui_detect_lang
     _ensure_utf8_ctype
@@ -368,13 +424,15 @@ main() {
         exit $?
     fi
     if [[ "$ROLLBACK_UPDATE" -eq 1 ]]; then
-        phase_update_rollback
+        phase_update_rollback "$ROLLBACK_TARGET"
         exit $?
     fi
     if [[ "$UPDATE_MODE" -eq 1 ]]; then
         if [[ "$TEST_MODE" -eq 0 ]]; then
             mkdir -p "$CRIPERTO_STATE_DIR"
             printf '%s\n' "$SCRIPT_DIR" > "$CRIPERTO_STATE_DIR/installer-dir"
+            _init_persistent_log "update"
+            _preflight_checks || exit 1
             _start_caffeine_inhibit || true
         fi
         local upd_rc=0
@@ -452,6 +510,10 @@ main() {
 
     _assert_arch_distro || exit 1
     _detect_distro_info || true
+    _init_persistent_log "install"
+    _preflight_checks || exit 1
+    mkdir -p "$CRIPERTO_STATE_DIR"
+    printf 'started_at=%s\n' "$(date -Iseconds 2>/dev/null || date)" > "$CRIPERTO_STATE_DIR/installing"
     log_ok "$(_m "Distribución Arch compatible detectada (/etc/os-release):" "Compatible Arch-based distro detected (/etc/os-release):") $DISTRO_PRETTY"
     if [[ "${CAFFEINE_ACTIVE:-0}" -eq 1 ]]; then
         log_ok "$(_m "Modo cafeína activo (suspensión bloqueada durante la instalación)" "Caffeine mode active (auto-suspend inhibited during install)")"
@@ -472,6 +534,7 @@ main() {
     if [[ "${NOTES_PKG_MODE:-bin}" == "git" && "${SKIP_NOTES:-0}" -eq 0 ]]; then
         phase_notes_git || true
     fi
+    _prompt_hyprland_session_restart "$verify_rc" || true
     return "$verify_rc"
 }
 

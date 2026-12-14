@@ -75,6 +75,39 @@ _configure_systemd_services() {
             continue
         fi
 
+        if [[ "$svc" == "NetworkManager" ]]; then
+            local net_alt=""
+            for net_alt in systemd-networkd iwd dhcpcd; do
+                if systemctl is-active --quiet "${net_alt}.service" 2>/dev/null; then
+                    log_info "$(_m "Otro gestor de red activo ($net_alt); omitiendo NetworkManager.service" "Another network manager active ($net_alt); skipping NetworkManager.service")"
+                    net_alt="FOUND"
+                    break
+                fi
+            done
+            [[ "$net_alt" == "FOUND" ]] && continue
+        elif [[ "$svc" == "bluetooth" ]]; then
+            local has_bt=0
+            if compgen -G "/sys/class/bluetooth/*" >/dev/null 2>&1; then
+                has_bt=1
+            elif command -v rfkill >/dev/null 2>&1 && timeout 2 rfkill list bluetooth </dev/null 2>/dev/null | grep -q .; then
+                has_bt=1
+            fi
+            if [[ "$has_bt" -eq 0 ]]; then
+                log_info "$(_m "Sin hardware Bluetooth detectado; omitiendo bluetooth.service" "No Bluetooth hardware detected; skipping bluetooth.service")"
+                continue
+            fi
+        elif [[ "$svc" == "power-profiles-daemon" ]]; then
+            local pwr_alt=""
+            for pwr_alt in tlp tuned tuned-ppd auto-cpufreq; do
+                if systemctl is-active --quiet "${pwr_alt}.service" 2>/dev/null || systemctl is-enabled --quiet "${pwr_alt}.service" 2>/dev/null; then
+                    log_info "$(_m "Gestor de energía alternativo activo ($pwr_alt); omitiendo power-profiles-daemon.service" "Alternative power manager active ($pwr_alt); skipping power-profiles-daemon.service")"
+                    pwr_alt="FOUND"
+                    break
+                fi
+            done
+            [[ "$pwr_alt" == "FOUND" ]] && continue
+        fi
+
         if systemctl is-enabled --quiet "${svc}.service" 2>/dev/null \
             && systemctl is-active --quiet "${svc}.service" 2>/dev/null; then
             log_ok "$(_m "Servicio ya habilitado y activo (autoskip):" "Service already enabled and active (autoskip):") ${svc}.service"

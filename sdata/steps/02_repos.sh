@@ -62,10 +62,12 @@ _find_local_repo_fallback() {
     local -a candidates=("$HOME_SRC/.config/$name" "$SCRIPT_DIR/$name")
     case "$name" in
         quickshell)
-            candidates+=("$SCRIPT_DIR/Quickshell-config" "$SCRIPT_DIR/../Quickshell-config")
+            candidates+=("$SCRIPT_DIR/Quickshell-config")
+            [[ "${USE_LOCAL_REPOS:-0}" -eq 1 ]] && candidates+=("$SCRIPT_DIR/../Quickshell-config")
             ;;
         hypr)
-            candidates+=("$SCRIPT_DIR/Hyprland-config" "$SCRIPT_DIR/../Hyprland-config")
+            candidates+=("$SCRIPT_DIR/Hyprland-config")
+            [[ "${USE_LOCAL_REPOS:-0}" -eq 1 ]] && candidates+=("$SCRIPT_DIR/../Hyprland-config")
             ;;
     esac
     local cand
@@ -343,18 +345,28 @@ _deploy_quickshell_clean() {
     return 1
 }
 
+_hypr_tracked_regex() {
+    local root_regex="" rf esc_rf
+    for rf in "${HYPR_MANAGED_ROOT_FILES[@]}"; do
+        esc_rf="${rf//./\\.}"
+        root_regex+="${root_regex:+|}${esc_rf}"
+    done
+    printf '^(%s|defaults/|conf/|scripts/)\n' "$root_regex"
+}
+
 _record_hypr_tracked_files() {
     local src_root="$1"
+    local tracked_re
+    tracked_re="$(_hypr_tracked_regex)"
     mkdir -p "$CRIPERTO_STATE_DIR"
     if [[ -d "$src_root/.git" ]]; then
         git -C "$src_root" ls-files 2>/dev/null \
-            | grep -E '^(hyprland\.lua|defaults/|conf/|scripts/|LICENSE|README\.md|\.gitignore)' \
+            | grep -E "$tracked_re" \
             | LC_ALL=C sort -u > "$HYPR_TRACKED_FILE" || true
     elif [[ -d "$src_root" ]]; then
         (
-            cd "$src_root" && find . -maxdepth 3 -type f \
-                \( -path './hyprland.lua' -o -path './defaults/*' -o -path './conf/*' -o -path './scripts/*' -o -path './LICENSE' -o -path './README.md' -o -path './.gitignore' \) \
-                | sed 's|^\./||' | LC_ALL=C sort -u
+            cd "$src_root" && find . -maxdepth 4 -type f \
+                | sed 's|^\./||' | grep -E "$tracked_re" | LC_ALL=C sort -u
         ) > "$HYPR_TRACKED_FILE" 2>/dev/null || true
     fi
 }

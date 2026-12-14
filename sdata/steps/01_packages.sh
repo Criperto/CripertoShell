@@ -361,8 +361,10 @@ _install_gtk4_live_css() {
     _init_privilege_escalation || return 1
     _ensure_pacman_saneaspect_repo "$conf" || return 1
 
+    local pac_op="-Syu"
+    [[ "${DO_PACMAN_SYU:-}" == "0" || "${TUI_PACMAN_SYU:-}" == "0" ]] && pac_op="-Sy"
     log_info "$(_m "Sincronizando e instalando gtk4-live-css (reemplaza gtk4)..." "Syncing and installing gtk4-live-css (replaces gtk4)...")"
-    if _sudo pacman -Syu --noconfirm --ask=4 gtk4-live-css; then
+    if _sudo pacman "$pac_op" --noconfirm --ask=4 gtk4-live-css; then
         log_ok "$(_m "gtk4-live-css instalado correctamente (Nautilus y apps GTK4 recargarán colores en vivo)" "gtk4-live-css installed successfully (Nautilus and GTK4 apps will reload colors live)")"
     else
         log_warn "$(_m "No se pudo instalar gtk4-live-css desde [saneaspect]; se mantiene gtk4 estándar" "Could not install gtk4-live-css from [saneaspect]; keeping standard gtk4")"
@@ -665,12 +667,56 @@ _verify_critical_packages() {
     fi
 }
 
+_build_aur_pkg_from_url() {
+    local url="$1"
+    local cache_dir="$2"
+    local pkg_glob="$3"
+    local label="$4"
+
+    rm -rf "$cache_dir"
+    mkdir -p "$(dirname "$cache_dir")"
+    log_info "$(_m "Clonando $url en $cache_dir..." "Cloning $url into $cache_dir...")"
+    if ! git clone --depth=1 "$url" "$cache_dir"; then
+        log_warn "$(_m "No se pudo clonar $url" "Failed to clone $url")"
+        return 1
+    fi
+
+    log_info "$(_m "Compilando paquete '$label' en caché (makepkg)..." "Building '$label' package in cache (makepkg)...")"
+    local makepkg_rc=0
+    (
+        cd "$cache_dir"
+        makepkg -s --noconfirm
+    ) || makepkg_rc=$?
+    if [[ "$makepkg_rc" -ne 0 ]]; then
+        log_warn "$(_m "Falló makepkg al compilar '$label'" "makepkg failed while building '$label'")"
+        return 1
+    fi
+
+    local -a built_pkgs=()
+    local p
+    while IFS= read -r -d '' p; do
+        [[ "$p" == *-debug-* ]] && continue
+        built_pkgs+=("$p")
+    done < <(find "$cache_dir" -maxdepth 1 -type f -name "$pkg_glob" -print0)
+
+    if [[ "${#built_pkgs[@]}" -eq 0 ]]; then
+        log_warn "$(_m "makepkg terminó sin generar .pkg.tar* en $cache_dir" "makepkg finished without producing .pkg.tar* in $cache_dir")"
+        return 1
+    fi
+
+    _sudo pacman -U --noconfirm "${built_pkgs[@]}"
+}
+
 _ensure_paru() {
     if command -v paru >/dev/null 2>&1; then
         return 0
     fi
+    if command -v yay >/dev/null 2>&1; then
+        log_ok "$(_m "Helper AUR detectado: yay (se usará en lugar de paru)" "AUR helper detected: yay (will be used instead of paru)")"
+        return 0
+    fi
 
-    log_warn "$(_m "'paru' no está instalado en el sistema (requerido para paquetes AUR)." "'paru' is not installed on the system (required for AUR packages).")"
+    log_warn "$(_m "No se detectó helper AUR ('paru' o 'yay')." "No AUR helper detected ('paru' or 'yay').")"
     if [[ "${TUI_INSTALL_PARU:-}" == "0" ]]; then
         log_warn "$(_m "Instalación de 'paru' omitida por el usuario." "'paru' installation skipped by user.")"
         return 1
@@ -694,54 +740,43 @@ _ensure_paru() {
         log_info "$(_m "'paru' no está disponible en los repositorios pacman configurados." "'paru' is not available in configured pacman repositories.")"
     fi
 
-    # Método 2: clonar AUR en caché y compilar con makepkg
-    local paru_cache="$XDG_CACHE_HOME/paru-aur"
     if [[ "${TUI_INSTALL_PARU:-}" == "0" ]]; then
-        log_warn "$(_m "Compilación de 'paru' desde AUR omitida por el usuario." "Building 'paru' from AUR skipped by user.")"
+        log_warn "$(_m "Instalación de 'paru' desde AUR omitida por el usuario." "Installing 'paru' from AUR skipped by user.")"
         return 1
-    elif [[ "${TUI_INSTALL_PARU:-}" != "1" ]] && ! confirm "$(_m "¿Clonar '$PARU_AUR_URL' en '$paru_cache' y compilar/instalar 'paru' desde AUR?" "Clone '$PARU_AUR_URL' into '$paru_cache' and build/install 'paru' from AUR?")" "Y"; then
-        log_warn "$(_m "Compilación de 'paru' desde AUR omitida por el usuario." "Building 'paru' from AUR skipped by user.")"
-        return 1
-    fi
-
-    log_info "$(_m "Método 2: instalando dependencias base de compilación (base-devel, git, rust)..." "Method 2: installing base build dependencies (base-devel, git, rust)...")"
-    if ! _sudo pacman -S --needed --noconfirm base-devel git rust; then
-        log_fail "$(_m "No se pudieron instalar dependencias (base-devel/git/rust) para compilar 'paru'" "Could not install dependencies (base-devel/git/rust) to build 'paru'")"
+    elif [[ "${TUI_INSTALL_PARU:-}" != "1" ]] && ! confirm "$(_m "¿Instalar 'paru-bin' / 'paru' desde AUR?" "Install 'paru-bin' / 'paru' from AUR?")" "Y"; then
+        log_warn "$(_m "Instalación de 'paru' desde AUR omitida por el usuario." "Installing 'paru' from AUR skipped by user.")"
         return 1
     fi
 
-    rm -rf "$paru_cache"
-    mkdir -p "$(dirname "$paru_cache")"
-    log_info "$(_m "Clonando $PARU_AUR_URL en $paru_cache..." "Cloning $PARU_AUR_URL into $paru_cache...")"
-    if ! git clone --depth=1 "$PARU_AUR_URL" "$paru_cache"; then
-        log_fail "$(_m "No se pudo clonar $PARU_AUR_URL" "Failed to clone $PARU_AUR_URL")"
+    local -a base_deps=(base-devel git)
+    log_info "$(_m "Instalando dependencias base de compilación (${base_deps[*]})..." "Installing base build dependencies (${base_deps[*]})...")"
+    if ! _sudo pacman -S --needed --noconfirm "${base_deps[@]}"; then
+        log_warn "$(_m "No se pudieron instalar dependencias (base-devel/git) para AUR" "Could not install dependencies (base-devel/git) for AUR")"
         return 1
     fi
 
-    log_info "$(_m "Compilando paquete 'paru' en caché (makepkg)..." "Building 'paru' package in cache (makepkg)...")"
-    local makepkg_rc=0
-    (
-        cd "$paru_cache"
-        makepkg -s --noconfirm
-    ) || makepkg_rc=$?
-
-    if [[ "$makepkg_rc" -ne 0 ]]; then
-        log_fail "$(_m "Falló makepkg al compilar 'paru'" "makepkg failed while building 'paru'")"
-        return 1
+    # Método 2: preferir paru-bin precompilado (evita compilar Rust)
+    local paru_bin_cache="$XDG_CACHE_HOME/paru-bin-aur"
+    local paru_bin_url="${PARU_BIN_AUR_URL:-https://aur.archlinux.org/paru-bin.git}"
+    if _build_aur_pkg_from_url "$paru_bin_url" "$paru_bin_cache" 'paru-bin-*.pkg.tar*' "paru-bin"; then
+        hash -r 2>/dev/null || true
+        if command -v paru >/dev/null 2>&1; then
+            log_ok "$(_m "'paru-bin' instalado correctamente desde AUR" "'paru-bin' installed successfully from AUR")"
+            return 0
+        fi
     fi
 
-    local -a built_pkgs=()
-    while IFS= read -r -d '' p; do
-        [[ "$p" == *-debug-* ]] && continue
-        built_pkgs+=("$p")
-    done < <(find "$paru_cache" -maxdepth 1 -type f -name 'paru-*.pkg.tar*' -print0)
-
-    if [[ "${#built_pkgs[@]}" -eq 0 ]]; then
-        log_fail "$(_m "makepkg terminó sin generar un paquete .pkg.tar* en $paru_cache" "makepkg finished without producing a .pkg.tar* package in $paru_cache")"
-        return 1
+    # Método 3: compilar paru desde fuente
+    if ! command -v cargo >/dev/null 2>&1 && ! pacman -T rust >/dev/null 2>&1; then
+        log_info "$(_m "Instalando 'rust' para compilar 'paru'..." "Installing 'rust' to build 'paru'...")"
+        if ! _sudo pacman -S --needed --noconfirm rust; then
+            log_fail "$(_m "No se pudo instalar 'rust' para compilar 'paru'" "Could not install 'rust' to build 'paru'")"
+            return 1
+        fi
     fi
 
-    if _sudo pacman -U --noconfirm "${built_pkgs[@]}"; then
+    local paru_cache="$XDG_CACHE_HOME/paru-aur"
+    if _build_aur_pkg_from_url "$PARU_AUR_URL" "$paru_cache" 'paru-*.pkg.tar*' "paru"; then
         hash -r 2>/dev/null || true
         if command -v paru >/dev/null 2>&1; then
             log_ok "$(_m "'paru' compilado e instalado correctamente desde AUR" "'paru' built and installed successfully from AUR")"
@@ -749,7 +784,7 @@ _ensure_paru() {
         fi
     fi
 
-    log_fail "$(_m "No se pudo instalar el paquete compilado de 'paru'" "Could not install built 'paru' package")"
+    log_fail "$(_m "No se pudo instalar 'paru-bin' ni compilar 'paru' desde AUR" "Could not install 'paru-bin' or build 'paru' from AUR")"
     return 1
 }
 
@@ -831,6 +866,10 @@ _classify_missing_packages() {
             if command -v qs >/dev/null 2>&1 && pacman -Qq quickshell-git >/dev/null 2>&1; then
                 installed_flag=1
             fi
+        elif [[ "${pkg#*/}" == "rust" ]]; then
+            if command -v cargo >/dev/null 2>&1 || pacman -T rust >/dev/null 2>&1; then
+                installed_flag=1
+            fi
         elif _is_xdg_replaceable_default_pkg "${pkg#*/}"; then
             # Si el usuario eligió otra app en Welcome/XDG (dolphin, ghostty, portal kde, etc.), no reinstalar el default
             if _is_xdg_slot_satisfied "${pkg#*/}"; then
@@ -875,6 +914,9 @@ _collect_installed_meta_deps() {
             elif pacman -Qq "quickshell-git" >/dev/null 2>&1; then
                 raw_deps+=("quickshell-git")
             fi
+            continue
+        fi
+        if [[ "$dep" == "rust" ]] && ! pacman -T "rust" >/dev/null 2>&1; then
             continue
         fi
         if pacman -Qq "$dep" >/dev/null 2>&1 || pacman -T "$dep" >/dev/null 2>&1; then
@@ -1015,9 +1057,10 @@ _sync_quickshell_deps_metapackage() {
         return 0
     fi
 
-    local pkgver="1.0.${#meta_deps[@]}"
+    local pkgver
+    pkgver="$(date +%Y.%m.%d)"
     local pkgrel
-    pkgrel="$(date +%Y%m%d%H%M)"
+    pkgrel="$(date +%H%M%S)"
 
     local build_dir pkg_file
     build_dir="$(mktemp -d)"
@@ -1070,9 +1113,10 @@ phase_pkgs() {
         log_info "$(_m "Actualización previa (pacman -Syu) omitida por el usuario" "Pre-upgrade (pacman -Syu) skipped by user")"
     fi
 
+    local aur_helper_ok=1
     if ! _ensure_paru; then
-        log_warn "$(_m "'paru' no disponible; no se pueden procesar paquetes AUR + pacman." "'paru' unavailable; cannot process AUR + pacman packages.")"
-        return 1
+        aur_helper_ok=0
+        log_warn "$(_m "Helper AUR no disponible; se instalarán los paquetes oficiales de pacman y se omitirán los de AUR." "AUR helper unavailable; installing official pacman packages and skipping AUR packages.")"
     fi
 
     if [[ -z "$QS_PKG_MODE" ]]; then
@@ -1189,6 +1233,31 @@ phase_pkgs() {
         fi
 
         if [[ "${#to_install_repo[@]}" -gt 0 ]]; then
+            # Detectar conflictos conocidos antes de pacman --noconfirm
+            local -a filtered_repo=()
+            local rpkg_chk
+            for rpkg_chk in "${to_install_repo[@]}"; do
+                local base_chk="${rpkg_chk#*/}"
+                if [[ "$base_chk" == "power-profiles-daemon" ]]; then
+                    local pwr_conf=""
+                    for pwr_conf in tlp auto-cpufreq tuned-ppd; do
+                        if pacman -Qq "$pwr_conf" >/dev/null 2>&1; then
+                            log_warn "$(_m "Conflicto detectado: '$pwr_conf' está instalado; omitiendo power-profiles-daemon" "Conflict detected: '$pwr_conf' is installed; skipping power-profiles-daemon")"
+                            base_chk=""
+                            break
+                        fi
+                    done
+                    [[ -z "$base_chk" ]] && continue
+                elif [[ "$base_chk" == "pipewire-pulse" ]] && pacman -Qq pulseaudio >/dev/null 2>&1; then
+                    log_warn "$(_m "Conflicto detectado: 'pulseaudio' está instalado y choca con 'pipewire-pulse'. Omitiendo pipewire-pulse para no romper audio actual." "Conflict detected: 'pulseaudio' is installed and conflicts with 'pipewire-pulse'. Skipping pipewire-pulse to preserve current audio.")"
+                    continue
+                fi
+                filtered_repo+=("$rpkg_chk")
+            done
+            to_install_repo=("${filtered_repo[@]}")
+        fi
+
+        if [[ "${#to_install_repo[@]}" -gt 0 ]]; then
             if ! _sudo pacman -S --needed --noconfirm "${ignore_args[@]}" "${to_install_repo[@]}"; then
                 log_info "$(_m "Batch pacman incompleto; reintentando paquetes oficiales uno por uno..." "Pacman batch incomplete; retrying official packages one by one...")"
                 local rpkg
@@ -1202,8 +1271,12 @@ phase_pkgs() {
         fi
 
         if [[ "${#to_install_aur[@]}" -gt 0 ]]; then
-            _paru_exec -S --needed --noconfirm --skipreview --noprovides "${ignore_args[@]}" "${to_install_aur[@]}" || \
-                log_warn "$(_m "paru devolvió código distinto de cero en algún paquete AUR; verificando paquetes críticos..." "paru returned a non-zero exit code for an AUR package; verifying critical packages...")"
+            if [[ "$aur_helper_ok" -eq 1 ]]; then
+                _paru_exec -S --needed --noconfirm --skipreview --noprovides "${ignore_args[@]}" "${to_install_aur[@]}" || \
+                    log_warn "$(_m "Helper AUR devolvió código distinto de cero en algún paquete AUR; verificando paquetes críticos..." "AUR helper returned a non-zero exit code for an AUR package; verifying critical packages...")"
+            else
+                log_warn "$(_m "Paquetes AUR omitidos (sin paru/yay): ${to_install_aur[*]}" "AUR packages skipped (no paru/yay): ${to_install_aur[*]}")"
+            fi
         fi
 
         _verify_critical_packages

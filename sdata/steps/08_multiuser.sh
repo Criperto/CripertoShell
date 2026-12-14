@@ -17,16 +17,22 @@ _mark_user_initialized() {
     if [[ -n "$u_uid" && -n "$u_gid" && "$EUID" -eq 0 ]]; then
         install -d -m 755 -o "$u_uid" -g "$u_gid" "$target_home/.local/state" "$state_dir"
         printf 'initialized_at=%s\n' "$stamp" > "$marker"
+        rm -f "$state_dir/installing" 2>/dev/null || true
         chown "$u_uid:$u_gid" "$marker"
         chmod 644 "$marker"
     elif [[ -n "$u_uid" && -n "$u_gid" && ! -w "$target_home" ]]; then
-        _sudo install -d -m 755 -o "$u_uid" -g "$u_gid" "$target_home/.local/state" "$state_dir"
-        printf 'initialized_at=%s\n' "$stamp" | _sudo tee "$marker" >/dev/null
-        _sudo chown "$u_uid:$u_gid" "$marker"
-        _sudo chmod 644 "$marker"
+        _sudo bash -s "$target_home/.local/state" "$state_dir" "$marker" "$stamp" "$u_uid" "$u_gid" <<'EOSUDO'
+            set -e
+            install -d -m 755 -o "$5" -g "$6" "$1" "$2"
+            printf 'initialized_at=%s\n' "$4" > "$3"
+            rm -f "$2/installing" 2>/dev/null || true
+            chown "$5:$6" "$3"
+            chmod 644 "$3"
+EOSUDO
     else
         mkdir -p "$state_dir"
         printf 'initialized_at=%s\n' "$stamp" > "$marker"
+        rm -f "$state_dir/installing" 2>/dev/null || true
     fi
 }
 
@@ -98,7 +104,6 @@ fi
 
 mkdir -p \
     "$XDG_CONFIG_HOME/Kvantum/pywal" \
-    "$XDG_CONFIG_HOME/wal/postrun" \
     "$XDG_CONFIG_HOME/qt5ct/qss" \
     "$XDG_CONFIG_HOME/qt6ct/qss" \
     "$XDG_DATA_HOME/themes" \
@@ -147,13 +152,16 @@ if [[ -d "$SKEL_DIR" ]]; then
 fi
 
 # Resolver placeholders __HOME__ si quedaron de /etc/skel
+_esc_home="${HOME//\\/\\\\}"
+_esc_home="${_esc_home//&/\\&}"
+_esc_home="${_esc_home//|/\\|}"
 for cfg in \
     "$XDG_CONFIG_HOME/qt5ct/qt5ct.conf" \
     "$XDG_CONFIG_HOME/qt6ct/qt6ct.conf" \
     "$XDG_CONFIG_HOME/wal/backends/pywal-matugen.hook"
 do
     if [[ -f "$cfg" ]] && grep -q '__HOME__' "$cfg" 2>/dev/null; then
-        sed -i "s|__HOME__|$HOME|g" "$cfg"
+        sed -i "s|__HOME__|${_esc_home}|g" "$cfg"
     fi
 done
 
@@ -519,65 +527,104 @@ _deploy_criperto_tree_to_target() {
     local dst_root="$2"
     local uid="${3:-}"
     local gid="${4:-}"
-
-    _sys_exec "$dst_root" mkdir -p \
-        "$dst_root/.config/quickshell" \
-        "$dst_root/.local/share/themes" \
-        "$dst_root/.local/bin"
-
-    for dir_name in CripertoShell; do
-        if [[ -d "$stage_dir/.config/quickshell/$dir_name" ]]; then
-            _sys_exec "$dst_root" rm -rf "$dst_root/.config/quickshell/$dir_name"
-            _sys_exec "$dst_root" cp -a --no-preserve=ownership \
-                "$stage_dir/.config/quickshell/$dir_name" \
-                "$dst_root/.config/quickshell/$dir_name"
-        fi
-    done
-
-    for dir_name in hypr uwsm fastfetch kitty Kvantum qt5ct qt6ct gtk-3.0 gtk-4.0 matugen; do
-        if [[ -d "$stage_dir/.config/$dir_name" ]]; then
-            _sys_exec "$dst_root" rm -rf "$dst_root/.config/$dir_name"
-            _sys_exec "$dst_root" cp -a --no-preserve=ownership \
-                "$stage_dir/.config/$dir_name" \
-                "$dst_root/.config/$dir_name"
-        fi
-    done
-
-    for theme in CripertoGTK CripertoBridge; do
-        if [[ -d "$stage_dir/.local/share/themes/$theme" ]]; then
-            _sys_exec "$dst_root" rm -rf "$dst_root/.local/share/themes/$theme"
-            _sys_exec "$dst_root" cp -a --no-preserve=ownership \
-                "$stage_dir/.local/share/themes/$theme" \
-                "$dst_root/.local/share/themes/$theme"
-        fi
-    done
-
-    if [[ -d "$stage_dir/.local/bin" ]]; then
-        _sys_exec "$dst_root" cp -a --no-preserve=ownership \
-            "$stage_dir/.local/bin/." "$dst_root/.local/bin/"
-    fi
-    if [[ -f "$stage_dir/.gtkrc-2.0" ]]; then
-        _sys_exec "$dst_root" cp -a --no-preserve=ownership \
-            "$stage_dir/.gtkrc-2.0" "$dst_root/.gtkrc-2.0"
-    fi
-    if [[ -f "$stage_dir/.config/mimeapps.list" && ! -f "$dst_root/.config/mimeapps.list" ]]; then
-        _sys_exec "$dst_root" cp -a --no-preserve=ownership \
-            "$stage_dir/.config/mimeapps.list" "$dst_root/.config/mimeapps.list"
-    fi
-
+    local do_chown=0
     if [[ -n "$uid" && -n "$gid" ]]; then
-        if [[ "$EUID" -eq 0 ]]; then
-            chown -R "$uid:$gid" \
-                "$dst_root/.config" \
-                "$dst_root/.local" \
-                "$dst_root/.gtkrc-2.0"
-        elif [[ ! -w "$dst_root" || "${FORCE_CHOWN:-0}" -eq 1 ]]; then
-            _sudo chown -R "$uid:$gid" \
-                "$dst_root/.config" \
-                "$dst_root/.local" \
-                "$dst_root/.gtkrc-2.0"
+        if [[ "$EUID" -eq 0 || ! -w "$dst_root" || "${FORCE_CHOWN:-0}" -eq 1 ]]; then
+            do_chown=1
         fi
     fi
+
+    _sys_exec "$dst_root" bash -s "$stage_dir" "$dst_root" "$uid" "$gid" "$do_chown" <<'EODEPLOY'
+        set -e
+        stage_dir="$1"
+        dst_root="$2"
+        uid="$3"
+        gid="$4"
+        do_chown="$5"
+
+        mkdir -p \
+            "$dst_root/.config/quickshell" \
+            "$dst_root/.local/share/themes" \
+            "$dst_root/.local/bin"
+
+        deployed_paths=()
+
+        if [[ -d "$stage_dir/.config/quickshell/CripertoShell" ]]; then
+            rm -rf "$dst_root/.config/quickshell/CripertoShell"
+            cp -a --no-preserve=ownership \
+                "$stage_dir/.config/quickshell/CripertoShell" \
+                "$dst_root/.config/quickshell/CripertoShell"
+            deployed_paths+=("$dst_root/.config/quickshell/CripertoShell")
+        fi
+
+        shopt -s dotglob nullglob
+        for item in "$stage_dir/.config/"*; do
+            [[ -d "$item" ]] || continue
+            dir_name="$(basename "$item")"
+            [[ "$dir_name" == "quickshell" ]] && continue
+
+            if [[ "$dir_name" == "hypr" && -d "$dst_root/.config/hypr" ]]; then
+                hypr_preserve="$(mktemp -d)"
+                [[ -d "$dst_root/.config/hypr/local" ]] && cp -a "$dst_root/.config/hypr/local" "$hypr_preserve/local"
+                [[ -f "$dst_root/.config/hypr/hyprsunset.conf" ]] && cp -a "$dst_root/.config/hypr/hyprsunset.conf" "$hypr_preserve/hyprsunset.conf"
+                rm -rf "$dst_root/.config/hypr"
+                cp -a --no-preserve=ownership "$item" "$dst_root/.config/hypr"
+                if [[ -d "$hypr_preserve/local" ]]; then
+                    rm -rf "$dst_root/.config/hypr/local"
+                    cp -a "$hypr_preserve/local" "$dst_root/.config/hypr/local"
+                fi
+                if [[ -f "$hypr_preserve/hyprsunset.conf" ]]; then
+                    cp -a "$hypr_preserve/hyprsunset.conf" "$dst_root/.config/hypr/hyprsunset.conf"
+                fi
+                rm -rf "$hypr_preserve"
+            else
+                rm -rf "$dst_root/.config/$dir_name"
+                cp -a --no-preserve=ownership "$item" "$dst_root/.config/$dir_name"
+            fi
+            deployed_paths+=("$dst_root/.config/$dir_name")
+        done
+
+        for theme in CripertoGTK CripertoBridge; do
+            if [[ -d "$stage_dir/.local/share/themes/$theme" ]]; then
+                rm -rf "$dst_root/.local/share/themes/$theme"
+                cp -a --no-preserve=ownership \
+                    "$stage_dir/.local/share/themes/$theme" \
+                    "$dst_root/.local/share/themes/$theme"
+                deployed_paths+=("$dst_root/.local/share/themes/$theme")
+            fi
+        done
+
+        if [[ -d "$stage_dir/.local/bin" ]]; then
+            for bf in "$stage_dir/.local/bin/"*; do
+                [[ -e "$bf" || -L "$bf" ]] || continue
+                bname="$(basename "$bf")"
+                cp -a --no-preserve=ownership "$bf" "$dst_root/.local/bin/$bname"
+                deployed_paths+=("$dst_root/.local/bin/$bname")
+            done
+        fi
+
+        if [[ -f "$stage_dir/.gtkrc-2.0" ]]; then
+            cp -a --no-preserve=ownership "$stage_dir/.gtkrc-2.0" "$dst_root/.gtkrc-2.0"
+            deployed_paths+=("$dst_root/.gtkrc-2.0")
+        fi
+        if [[ -f "$stage_dir/.config/mimeapps.list" && ! -f "$dst_root/.config/mimeapps.list" ]]; then
+            cp -a --no-preserve=ownership "$stage_dir/.config/mimeapps.list" "$dst_root/.config/mimeapps.list"
+            deployed_paths+=("$dst_root/.config/mimeapps.list")
+        fi
+
+        if [[ "$do_chown" -eq 1 ]]; then
+            chown "$uid:$gid" \
+                "$dst_root/.config" \
+                "$dst_root/.config/quickshell" \
+                "$dst_root/.local" \
+                "$dst_root/.local/share" \
+                "$dst_root/.local/share/themes" \
+                "$dst_root/.local/bin" 2>/dev/null || true
+            if [[ "${#deployed_paths[@]}" -gt 0 ]]; then
+                chown -Rh "$uid:$gid" "${deployed_paths[@]}" 2>/dev/null || true
+            fi
+        fi
+EODEPLOY
 }
 
 _install_etc_skel() {
@@ -635,13 +682,14 @@ _deploy_to_existing_users() {
         IFS=: read -r u_name u_uid u_gid u_home <<< "$entry"
         _deploy_criperto_tree_to_target "$stage_dir" "$u_home" "$u_uid" "$u_gid"
 
-        local cfg
+        local cfg esc_uhome
+        esc_uhome="$(_escape_sed_replacement "$u_home")"
         for cfg in \
             "$u_home/.config/qt5ct/qt5ct.conf" \
             "$u_home/.config/qt6ct/qt6ct.conf"
         do
             if _sys_exec "$u_home" test -f "$cfg"; then
-                _sys_exec "$u_home" sed -i "s|__HOME__|$u_home|g" "$cfg"
+                _sys_exec "$u_home" sed -i "s|__HOME__|${esc_uhome}|g" "$cfg"
             fi
         done
 
